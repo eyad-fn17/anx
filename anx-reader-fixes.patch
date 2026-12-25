@@ -223,19 +223,20 @@ index 3699c83..e8a4893 100644
    const SearchDisplayMode(this.code);
  
 diff --git a/lib/page/book_detail.dart b/lib/page/book_detail.dart
-index 7526376..52267a8 100644
+index 7526376..b68acfc 100644
 --- a/lib/page/book_detail.dart
 +++ b/lib/page/book_detail.dart
-@@ -15,6 +15,8 @@ import 'package:anx_reader/providers/sync.dart';
+@@ -15,6 +15,9 @@ import 'package:anx_reader/providers/sync.dart';
  import 'package:anx_reader/providers/book_list.dart';
  import 'package:anx_reader/providers/tags.dart';
  import 'package:anx_reader/service/book.dart';
 +import 'package:anx_reader/service/open_library.dart';
++import 'package:anx_reader/service/reading_estimate.dart';
 +import 'package:anx_reader/widgets/book_detail/discover_sheets.dart';
  import 'package:anx_reader/utils/date/convert_seconds.dart';
  import 'package:anx_reader/utils/get_path/get_base_path.dart';
  import 'package:anx_reader/utils/log/common.dart';
-@@ -70,6 +72,119 @@ class _BookDetailState extends ConsumerState<BookDetail> {
+@@ -70,6 +73,143 @@ class _BookDetailState extends ConsumerState<BookDetail> {
      super.dispose();
    }
  
@@ -297,65 +298,89 @@ index 7526376..52267a8 100644
 +    ref.read(bookListProvider.notifier).refresh();
 +  }
 +
-+  // Estimated from the time spent reaching the current position.
-+  Widget _timeLeft() => FutureBuilder<int>(
-+        future: readingTimeDao.selectTotalReadingTimeByBookId(widget.book.id),
-+        builder: (context, snapshot) {
-+          final spent = snapshot.data ?? 0;
-+          final done = widget.book.readingPercentage;
-+          if (spent < 300 || done < 0.05 || done > 0.98) {
-+            return const SizedBox.shrink();
-+          }
-+          final left = (spent * (1 - done) / done).round();
-+          return Padding(
-+            padding: const EdgeInsets.only(top: 8),
-+            child: Text('About ${convertSeconds(left)} of reading left'),
-+          );
-+        },
-+      );
++  Future<String?>? _estimateFuture;
++  double? _estimateFor;
 +
-+  Widget _actions() => Padding(
-+        padding: const EdgeInsets.symmetric(vertical: 8),
-+        child: Column(
-+          children: [
-+            Wrap(
-+              spacing: 8,
-+              runSpacing: 4,
-+              alignment: WrapAlignment.center,
++  Widget _estimate() {
++    // Worked out once per position, not on every rebuild.
++    if (_estimateFor != widget.book.readingPercentage) {
++      _estimateFor = widget.book.readingPercentage;
++      _estimateFuture = readingTimeDao
++          .selectTotalReadingTimeByBookId(widget.book.id)
++          .then((spent) => readingEstimate(widget.book, spent));
++    }
++    return FutureBuilder<String?>(
++      future: _estimateFuture,
++      builder: (context, snapshot) {
++        final text = snapshot.data;
++        if (text == null) return const SizedBox.shrink();
++        return Padding(
++          padding: const EdgeInsets.only(bottom: 12),
++          child: Row(
++            mainAxisAlignment: MainAxisAlignment.center,
++            children: [
++              const Icon(Icons.schedule, size: 18),
++              const SizedBox(width: 6),
++              Flexible(
++                child: Text(text,
++                    style: Theme.of(context).textTheme.titleSmall),
++              ),
++            ],
++          ),
++        );
++      },
++    );
++  }
++
++  Widget _actions() => SizedBox(
++        width: double.infinity,
++        child: Card(
++          margin: const EdgeInsets.symmetric(vertical: 8),
++          child: Padding(
++            padding: const EdgeInsets.all(12),
++            child: Column(
 +              children: [
-+                OutlinedButton.icon(
-+                  onPressed: _findCoverOnline,
-+                  icon: const Icon(Icons.image_search),
-+                  label: const Text('Find cover'),
++                _estimate(),
++                Wrap(
++                  spacing: 8,
++                  runSpacing: 4,
++                  alignment: WrapAlignment.center,
++                  children: [
++                    FilledButton.tonalIcon(
++                      onPressed: () =>
++                          showRecommendations(context, widget.book),
++                      icon: const Icon(Icons.auto_stories),
++                      label: const Text('Similar books'),
++                    ),
++                    FilledButton.tonalIcon(
++                      onPressed: _findCoverOnline,
++                      icon: const Icon(Icons.image_search),
++                      label: const Text('Find cover'),
++                    ),
++                    TextButton.icon(
++                      onPressed: () => openGoodreads(
++                          widget.book.title, knownAuthor(widget.book.author)),
++                      icon: const Icon(Icons.open_in_new),
++                      label: const Text('Goodreads'),
++                    ),
++                    if (widget.book.readingPercentage < 0.98)
++                      TextButton.icon(
++                        onPressed: _markFinished,
++                        icon: const Icon(Icons.check),
++                        label: const Text('Mark finished'),
++                      ),
++                  ],
 +                ),
-+                OutlinedButton.icon(
-+                  onPressed: () => showRecommendations(context, widget.book),
-+                  icon: const Icon(Icons.auto_stories),
-+                  label: const Text('Similar books'),
-+                ),
-+                OutlinedButton.icon(
-+                  onPressed: () => openGoodreads(
-+                      widget.book.title, knownAuthor(widget.book.author)),
-+                  icon: const Icon(Icons.open_in_new),
-+                  label: const Text('Goodreads'),
-+                ),
-+                if (widget.book.readingPercentage < 0.98)
-+                  OutlinedButton.icon(
-+                    onPressed: _markFinished,
-+                    icon: const Icon(Icons.check),
-+                    label: const Text('Mark finished'),
-+                  ),
 +              ],
 +            ),
-+            _timeLeft(),
-+          ],
++          ),
 +        ),
 +      );
 +
    @override
    Widget build(BuildContext context) {
      Widget buildBackground() {
-@@ -196,40 +311,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
+@@ -196,40 +336,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
                    File image = File(result.files.single.path!);
  
                    AnxLog.info('BookDetail: Image path: ${image.path}');
@@ -397,7 +422,7 @@ index 7526376..52267a8 100644
                  },
                  child: Container(
                    decoration: BoxDecoration(
-@@ -843,6 +925,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
+@@ -843,6 +950,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
                                          constraints.maxWidth / 2 - 20),
                                      buildTagEditor(),
                                      buildEditButton(),
@@ -405,7 +430,7 @@ index 7526376..52267a8 100644
                                      const SizedBox(height: 5),
                                      buildBookStatistics(),
                                    ],
-@@ -865,6 +948,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
+@@ -865,6 +973,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
                                buildBookBaseDetail(constraints.maxWidth),
                                buildTagEditor(),
                                buildEditButton(),
@@ -477,10 +502,10 @@ index 7f32d18..f364ee3 100644
    }
 diff --git a/lib/page/book_website_page.dart b/lib/page/book_website_page.dart
 new file mode 100644
-index 0000000..a746c6f
+index 0000000..d60e102
 --- /dev/null
 +++ b/lib/page/book_website_page.dart
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,218 @@
 +import 'dart:io';
 +
 +import 'package:anx_reader/config/shared_preference_provider.dart';
@@ -618,8 +643,24 @@ index 0000000..a746c6f
 +
 +  @override
 +  Widget build(BuildContext context) {
-+    return Scaffold(
++    // The system back button steps back through the website before leaving.
++    return PopScope(
++      canPop: false,
++      onPopInvokedWithResult: (didPop, result) async {
++        if (didPop) return;
++        final navigator = Navigator.of(context);
++        if (await _controller?.canGoBack() ?? false) {
++          await _controller?.goBack();
++        } else {
++          navigator.pop();
++        }
++      },
++      child: Scaffold(
 +      appBar: AppBar(
++        leading: IconButton(
++          icon: const Icon(Icons.close),
++          onPressed: () => Navigator.of(context).pop(),
++        ),
 +        title: const Text('Get books'),
 +        actions: [
 +          IconButton(
@@ -647,9 +688,18 @@ index 0000000..a746c6f
 +          Expanded(
 +            child: _website.isEmpty
 +                ? Center(
-+                    child: FilledButton(
-+                      onPressed: _editWebsite,
-+                      child: const Text('Set your book website'),
++                    child: Column(
++                      mainAxisSize: MainAxisSize.min,
++                      children: [
++                        const Icon(Icons.travel_explore, size: 64),
++                        const SizedBox(height: 16),
++                        const Text('Download books straight into your library.'),
++                        const SizedBox(height: 16),
++                        FilledButton(
++                          onPressed: _editWebsite,
++                          child: const Text('Set your book website'),
++                        ),
++                      ],
 +                    ),
 +                  )
 +                : InAppWebView(
@@ -670,6 +720,7 @@ index 0000000..a746c6f
 +          ),
 +        ],
 +      ),
++    ),
 +    );
 +  }
 +}
@@ -1003,10 +1054,10 @@ index 0000000..0aef53f
 +}
 diff --git a/lib/service/open_library.dart b/lib/service/open_library.dart
 new file mode 100644
-index 0000000..4fe22f4
+index 0000000..21f0b7f
 --- /dev/null
 +++ b/lib/service/open_library.dart
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,186 @@
 +import 'dart:typed_data';
 +
 +import 'package:anx_reader/models/book.dart';
@@ -1026,6 +1077,9 @@ index 0000000..4fe22f4
 +  final String author;
 +  final int? coverId;
 +  final List<String> subjects;
++
++  /// Genres shared with the book that recommendations were asked for.
++  List<String> shared = const [];
 +
 +  String coverUrl(String size) =>
 +      'https://covers.openlibrary.org/b/id/$coverId-$size.jpg';
@@ -1063,44 +1117,224 @@ index 0000000..4fe22f4
 +
 +String knownAuthor(String author) => author == 'Unknown' ? '' : author.trim();
 +
-+/// Books sharing a subject or the author, leaving out ones already owned.
++// Genre or theme -> pattern found in Open Library subjects. The most telling
++// ones come first, as they are used to search.
++const _genres = {
++  'dystopias': r'dystop',
++  'vampires': r'\bvampires?\b',
++  'dragons': r'\bdragons?\b',
++  'time travel': r'\btime travel',
++  'fairy tales': r'\bfairy ?tales?\b',
++  'mythology': r'\bmytholog',
++  'gothic': r'\bgothic\b',
++  'satire': r'\bsatire\b',
++  'spy stories': r'\bspy\b|\bspies\b|\bespionage\b',
++  'detective and mystery stories': r'\bdetectives?\b|\bmyster(y|ies)\b',
++  'horror': r'\bhorror\b',
++  'science fiction': r'\bscience fiction\b',
++  'fantasy': r'\bfantasy\b',
++  'thrillers': r'\bthrillers?\b|\bsuspense\b',
++  'romance': r'\bromance\b|\blove stories\b',
++  'historical fiction': r'\bhistorical fiction\b',
++  'magic': r'\bmagic\b',
++  'survival': r'\bsurvival\b',
++  'war stories': r'\bwar\b',
++  'coming of age': r'\bcoming of age\b|\bbildungsroman',
++  'humorous stories': r'\bhumou?r',
++  'crime': r'\bcrimes?\b',
++  'friendship': r'\bfriendship\b',
++  'adventure stories': r'\badventures?\b',
++  'biography': r'\bbiography\b|\bmemoirs?\b',
++  'self-help': r'\bself-help\b|\bsuccess\b',
++  'psychology': r'\bpsychology\b',
++  'philosophy': r'\bphilosophy\b',
++  'history': r'\bhistory\b(?! and criticism)',
++  'business': r'\bbusiness\b',
++  'young adult fiction': r'\byoung adult\b',
++  'classics': r'\bclassics?\b',
++};
++
++// Too common to say much about a book on their own.
++const _broad = {
++  'adventure stories',
++  'friendship',
++  'young adult fiction',
++  'classics',
++};
++
++Set<String> genresOf(Iterable<String> subjects) {
++  final text =
++      subjects.where((s) => !s.contains(':')).join('\n').toLowerCase();
++  return {
++    for (final genre in _genres.entries)
++      if (RegExp(genre.value).hasMatch(text)) genre.key,
++  };
++}
++
++int _score(Iterable<String> genres) =>
++    genres.fold(0, (sum, g) => sum + (_broad.contains(g) ? 1 : 2));
++
++Set<String> _authors(String names) => names
++    .toLowerCase()
++    .split(RegExp(r'[,;&]'))
++    .map((name) => name.trim())
++    .where((name) => name.isNotEmpty)
++    .toSet();
++
++/// Books by other authors in the same genres, best matches first.
 +Future<List<OnlineBook>> recommendBooks(
 +  Book book,
 +  Iterable<String> ownedTitles,
 +) async {
 +  final author = knownAuthor(book.author);
-+  final match = await searchOpenLibrary({
-+    'title': book.title,
++  // Subtitles and series notes make the title search miss.
++  final title = book.title.split(RegExp(r'[:(\[]')).first.trim();
++
++  var matches = await searchOpenLibrary({
++    'title': title,
 +    if (author.isNotEmpty) 'author': author,
-+  }, limit: 1);
++  }, limit: 5);
++  if (matches.isEmpty && author.isNotEmpty) {
++    matches = await searchOpenLibrary({'title': title}, limit: 5);
++  }
++  if (matches.isEmpty) return const [];
++  final source = matches.reduce(
++      (a, b) => b.subjects.length > a.subjects.length ? b : a);
++  final genres = genresOf(source.subjects);
++  if (genres.isEmpty) return const [];
 +
-+  const tooBroad = {'fiction', 'large type books', 'in library'};
-+  final subjects = match.isEmpty
-+      ? const <String>[]
-+      : match.first.subjects
-+          .where((s) =>
-+              !s.contains(':') &&
-+              !s.toLowerCase().contains('accessible') &&
-+              !s.toLowerCase().contains('protected') &&
-+              !tooBroad.contains(s.toLowerCase()))
-+          .take(2)
-+          .toList();
-+
++  final top = genres.take(3).toList();
++  final queries = [
++    // Books matching two genres at once are the closest in feel.
++    if (top.length > 1) 'subject:"${top[0]}" subject:"${top[1]}"',
++    for (final genre in top.take(2)) 'subject:"$genre"',
++  ];
 +  final found = <OnlineBook>[
-+    if (author.isNotEmpty)
-+      ...await searchOpenLibrary({'author': author, 'sort': 'rating'},
-+          limit: 8),
-+    for (final subject in subjects)
-+      ...await searchOpenLibrary(
-+          {'q': 'subject:"$subject"', 'sort': 'rating'},
-+          limit: 12),
++    for (final query in queries)
++      ...await searchOpenLibrary({'q': query, 'sort': 'readinglog'},
++          limit: 40),
 +  ];
 +
-+  final seen = {
++  final titles = {
++    title.toLowerCase(),
 +    book.title.toLowerCase(),
-+    ...ownedTitles.map((title) => title.toLowerCase()),
++    ...ownedTitles.map((t) => t.toLowerCase()),
 +  };
-+  return found.where((b) => seen.add(b.title.toLowerCase())).toList();
++  final excluded = {..._authors(author), ..._authors(source.author)};
++  final candidates = <OnlineBook>[];
++  for (final other in found) {
++    if (_authors(other.author).any(excluded.contains)) continue;
++    other.shared = genresOf(other.subjects).where(genres.contains).toList();
++    final enough = genres.length == 1 ? 1 : 3;
++    if (_score(other.shared) < enough) continue;
++    if (titles.add(other.title.toLowerCase())) candidates.add(other);
++  }
++  // Ties keep the search order, which is by popularity.
++  final order = {
++    for (var i = 0; i < candidates.length; i++) candidates[i]: i,
++  };
++  candidates.sort((a, b) {
++    final byScore = _score(b.shared).compareTo(_score(a.shared));
++    return byScore != 0 ? byScore : order[a]!.compareTo(order[b]!);
++  });
++
++  final used = <String>{};
++  return candidates
++      .where((b) => used.add(b.author.toLowerCase()))
++      .take(20)
++      .toList();
++}
+diff --git a/lib/service/reading_estimate.dart b/lib/service/reading_estimate.dart
+new file mode 100644
+index 0000000..8de46e2
+--- /dev/null
++++ b/lib/service/reading_estimate.dart
+@@ -0,0 +1,86 @@
++import 'dart:convert';
++import 'dart:io';
++import 'dart:isolate';
++
++import 'package:anx_reader/config/shared_preference_provider.dart';
++import 'package:anx_reader/models/book.dart';
++import 'package:anx_reader/utils/date/convert_seconds.dart';
++import 'package:archive/archive.dart';
++
++/// Words in a piece of XHTML. Chinese, Japanese and Korean are read by the
++/// character, at roughly 0.6 of a word each.
++int countWords(String html) {
++  final text = html
++      .replaceAll(
++          RegExp(r'<(head|style|script)\b[^>]*>.*?</\1>',
++              dotAll: true, caseSensitive: false),
++          ' ')
++      .replaceAll(RegExp(r'<[^>]*>'), ' ')
++      .replaceAll(RegExp(r'&#?\w+;'), ' ');
++  final cjk = RegExp(r'[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]');
++  final characters = cjk.allMatches(text).length;
++  final words = RegExp(r"[\p{L}\p{M}\p{N}]+(['’][\p{L}\p{M}]+)*", unicode: true)
++      .allMatches(text.replaceAll(cjk, ' '))
++      .length;
++  return words + (characters * 0.6).round();
++}
++
++/// Runs in the background so a long book does not freeze the screen.
++Future<int> _countEpubWords(String path) => Isolate.run(() {
++      final archive = ZipDecoder().decodeBytes(File(path).readAsBytesSync());
++      var total = 0;
++      for (final file in archive.files) {
++        final name = file.name.toLowerCase();
++        if (file.isFile &&
++            (name.endsWith('.xhtml') ||
++                name.endsWith('.html') ||
++                name.endsWith('.htm'))) {
++          total += countWords(
++              utf8.decode(file.content as List<int>, allowMalformed: true));
++        }
++      }
++      return total;
++    });
++
++Future<int> _wordCount(Book book) async {
++  if (!book.filePath.toLowerCase().endsWith('.epub')) return 0;
++  final key = 'wordCount_${book.md5 ?? book.id}';
++  final cached = Prefs().prefs.getInt(key);
++  if (cached != null) return cached;
++  try {
++    final words = await _countEpubWords(book.fileFullPath);
++    await Prefs().prefs.setInt(key, words);
++    return words;
++  } catch (_) {
++    return 0;
++  }
++}
++
++/// "About X to read" or "About X left", or null when there is no basis for it.
++Future<String?> readingEstimate(Book book, int secondsSpent) async {
++  final done = book.readingPercentage;
++  if (done >= 0.98) return null;
++  final words = await _wordCount(book);
++  // Words per minute, learned from books already being read.
++  var pace = Prefs().prefs.getDouble('readingPace') ?? 250;
++
++  if (done > 0.05 && secondsSpent >= 600 && words > 0) {
++    final measured = words * done / (secondsSpent / 60);
++    // Ignore outliers, such as after skipping ahead.
++    if (measured >= 80 && measured <= 600) {
++      pace = measured;
++      await Prefs().prefs.setDouble('readingPace', pace);
++    }
++  }
++
++  final double seconds;
++  if (words > 0) {
++    seconds = words * (1 - done) / pace * 60;
++  } else if (done > 0.05 && secondsSpent >= 300) {
++    seconds = secondsSpent * (1 - done) / done;
++  } else {
++    return null;
++  }
++  final time = convertSeconds(seconds.round());
++  return done < 0.01 ? 'About $time to read' : 'About $time left';
 +}
 diff --git a/lib/service/search/search_engine.dart b/lib/service/search/search_engine.dart
 index 854e62a..8d078d4 100644
@@ -1147,10 +1381,10 @@ index 89fb1bf..b7eb831 100644
  
 diff --git a/lib/widgets/book_detail/discover_sheets.dart b/lib/widgets/book_detail/discover_sheets.dart
 new file mode 100644
-index 0000000..fe6b613
+index 0000000..81aa3a2
 --- /dev/null
 +++ b/lib/widgets/book_detail/discover_sheets.dart
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,200 @@
 +import 'package:anx_reader/dao/book.dart';
 +import 'package:anx_reader/models/book.dart';
 +import 'package:anx_reader/service/open_library.dart';
@@ -1167,6 +1401,7 @@ index 0000000..fe6b613
 +    showModalBottomSheet<OnlineBook>(
 +      context: context,
 +      isScrollControlled: true,
++      showDragHandle: true,
 +      builder: (_) => _CoverSearch(
 +          query: '${book.title} ${knownAuthor(book.author)}'.trim()),
 +    );
@@ -1175,22 +1410,24 @@ index 0000000..fe6b613
 +    showModalBottomSheet<void>(
 +      context: context,
 +      isScrollControlled: true,
++      showDragHandle: true,
 +      builder: (_) => _Recommendations(book: book),
 +    );
 +
 +Widget _sheet(BuildContext context, Widget child) => Padding(
 +      padding: EdgeInsets.fromLTRB(
-+          16, 16, 16, MediaQuery.viewInsetsOf(context).bottom),
++          16, 0, 16, MediaQuery.viewInsetsOf(context).bottom),
 +      child: SizedBox(
-+        height: MediaQuery.sizeOf(context).height * 0.6,
++        height: MediaQuery.sizeOf(context).height * 0.7,
 +        child: child,
 +      ),
 +    );
 +
 +Widget _results(
 +  Future<List<OnlineBook>> future,
-+  Widget Function(List<OnlineBook>) builder,
-+) =>
++  Widget Function(List<OnlineBook>) builder, {
++  String empty = 'Nothing found.',
++}) =>
 +    FutureBuilder<List<OnlineBook>>(
 +      future: future,
 +      builder: (context, snapshot) {
@@ -1201,16 +1438,19 @@ index 0000000..fe6b613
 +          return const Center(child: Text('Could not reach Open Library.'));
 +        }
 +        if (snapshot.data!.isEmpty) {
-+          return const Center(child: Text('Nothing found.'));
++          return Center(child: Text(empty, textAlign: TextAlign.center));
 +        }
 +        return builder(snapshot.data!);
 +      },
 +    );
 +
-+Widget _cover(OnlineBook book) => Image.network(
-+      book.coverUrl('M'),
-+      fit: BoxFit.cover,
-+      errorBuilder: (_, __, ___) => const Icon(Icons.book),
++Widget _cover(OnlineBook book) => ClipRRect(
++      borderRadius: BorderRadius.circular(6),
++      child: Image.network(
++        book.coverUrl('M'),
++        fit: BoxFit.cover,
++        errorBuilder: (_, __, ___) => const Icon(Icons.book),
++      ),
 +    );
 +
 +class _CoverSearch extends StatefulWidget {
@@ -1290,25 +1530,57 @@ index 0000000..fe6b613
 +  @override
 +  Widget build(BuildContext context) => _sheet(
 +        context,
-+        _results(
-+          _future,
-+          (books) => ListView.builder(
-+            itemCount: books.length,
-+            itemBuilder: (context, i) {
-+              final book = books[i];
-+              return ListTile(
-+                leading: SizedBox(
-+                  width: 40,
-+                  child: book.coverId == null
-+                      ? const Icon(Icons.book)
-+                      : _cover(book),
++        Column(
++          crossAxisAlignment: CrossAxisAlignment.start,
++          children: [
++            Text('Similar books',
++                style: Theme.of(context).textTheme.titleLarge),
++            const SizedBox(height: 8),
++            Expanded(
++              child: _results(
++                _future,
++                (books) => ListView.separated(
++                  itemCount: books.length,
++                  separatorBuilder: (_, __) => const Divider(height: 1),
++                  itemBuilder: (context, i) => _row(context, books[i]),
 +                ),
-+                title: Text(book.title),
-+                subtitle: Text(book.author),
-+                trailing: const Icon(Icons.open_in_new),
-+                onTap: () => openGoodreads(book.title, book.author),
-+              );
-+            },
++                empty: 'No close genre matches found for this book.',
++              ),
++            ),
++          ],
++        ),
++      );
++
++  Widget _row(BuildContext context, OnlineBook book) => InkWell(
++        onTap: () => openGoodreads(book.title, book.author),
++        child: Padding(
++          padding: const EdgeInsets.symmetric(vertical: 8),
++          child: Row(
++            children: [
++              SizedBox(
++                width: 56,
++                height: 84,
++                child: book.coverId == null
++                    ? const Icon(Icons.book)
++                    : _cover(book),
++              ),
++              const SizedBox(width: 12),
++              Expanded(
++                child: Column(
++                  crossAxisAlignment: CrossAxisAlignment.start,
++                  children: [
++                    Text(book.title,
++                        style: Theme.of(context).textTheme.titleSmall),
++                    Text(book.author),
++                    Text(
++                      book.shared.take(3).join(' · '),
++                      style: Theme.of(context).textTheme.bodySmall,
++                    ),
++                  ],
++                ),
++              ),
++              const Icon(Icons.open_in_new, size: 18),
++            ],
 +          ),
 +        ),
 +      );
@@ -1364,7 +1636,7 @@ index 7556117..4597d1c 100644
              },
              icon: const Icon(EvaIcons.globe),
 diff --git a/lib/widgets/context_menu/search_menu.dart b/lib/widgets/context_menu/search_menu.dart
-index 9284bf6..8ad7c30 100644
+index 9284bf6..1d2643a 100644
 --- a/lib/widgets/context_menu/search_menu.dart
 +++ b/lib/widgets/context_menu/search_menu.dart
 @@ -1,5 +1,6 @@
@@ -1386,7 +1658,7 @@ index 9284bf6..8ad7c30 100644
  
    @override
    void initState() {
-@@ -32,6 +38,37 @@ class _SearchMenuState extends State<SearchMenu> {
+@@ -32,6 +38,39 @@ class _SearchMenuState extends State<SearchMenu> {
      _url = engine.buildUrl(widget.query);
    }
  
@@ -1404,6 +1676,8 @@ index 9284bf6..8ad7c30 100644
 +          }
 +          return ListView(
 +            children: [
++              Text(_word!, style: Theme.of(context).textTheme.titleLarge),
++              const SizedBox(height: 8),
 +              for (final entry in snapshot.data!) ...[
 +                Text(entry.partOfSpeech,
 +                    style: const TextStyle(fontStyle: FontStyle.italic)),
@@ -1424,7 +1698,7 @@ index 9284bf6..8ad7c30 100644
    @override
    Widget build(BuildContext context) {
      return Expanded(
-@@ -60,20 +97,30 @@ class _SearchMenuState extends State<SearchMenu> {
+@@ -60,20 +99,30 @@ class _SearchMenuState extends State<SearchMenu> {
                        maxLines: 1,
                      ),
                    ),
