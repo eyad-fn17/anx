@@ -184,10 +184,23 @@ index 1174e63..397618b 100644
          },
          size: 1000,
 diff --git a/lib/config/shared_preference_provider.dart b/lib/config/shared_preference_provider.dart
-index 95c8446..b7fc59d 100644
+index 95c8446..cd94cd4 100644
 --- a/lib/config/shared_preference_provider.dart
 +++ b/lib/config/shared_preference_provider.dart
-@@ -1794,7 +1794,7 @@ class Prefs extends ChangeNotifier {
+@@ -1783,6 +1783,12 @@ class Prefs extends ChangeNotifier {
+   static const String _searchEnginesKey = 'searchEngines';
+   static const String _selectedSearchEngineIdKey = 'selectedSearchEngineId';
+ 
++  String get bookWebsite => prefs.getString('bookWebsite') ?? '';
++
++  set bookWebsite(String url) {
++    prefs.setString('bookWebsite', url);
++  }
++
+   SearchDisplayMode get searchDisplayMode {
+     return SearchDisplayMode.fromCode(
+         prefs.getString('searchDisplayMode') ?? 'popup');
+@@ -1794,7 +1800,7 @@ class Prefs extends ChangeNotifier {
    }
  
    String get selectedSearchEngineId {
@@ -462,6 +475,204 @@ index 7f32d18..f364ee3 100644
      removeOverlay();
      super.dispose();
    }
+diff --git a/lib/page/book_website_page.dart b/lib/page/book_website_page.dart
+new file mode 100644
+index 0000000..a746c6f
+--- /dev/null
++++ b/lib/page/book_website_page.dart
+@@ -0,0 +1,192 @@
++import 'dart:io';
++
++import 'package:anx_reader/config/shared_preference_provider.dart';
++import 'package:anx_reader/page/home_page.dart';
++import 'package:anx_reader/service/book.dart';
++import 'package:anx_reader/utils/get_path/get_temp_dir.dart';
++import 'package:anx_reader/utils/toast/common.dart';
++import 'package:dio/dio.dart';
++import 'package:flutter/material.dart';
++import 'package:flutter_inappwebview/flutter_inappwebview.dart';
++
++const _mimeExtensions = {
++  'application/epub+zip': 'epub',
++  'application/pdf': 'pdf',
++  'application/x-mobipocket-ebook': 'mobi',
++  'application/vnd.amazon.ebook': 'azw3',
++  'application/x-fictionbook+xml': 'fb2',
++  'text/plain': 'txt',
++};
++
++/// Browses a website chosen by the user. Pops with the downloaded book file.
++class BookWebsitePage extends StatefulWidget {
++  const BookWebsitePage({super.key});
++
++  @override
++  State<BookWebsitePage> createState() => _BookWebsitePageState();
++}
++
++class _BookWebsitePageState extends State<BookWebsitePage> {
++  InAppWebViewController? _controller;
++  String _website = Prefs().bookWebsite;
++  double? _progress;
++  bool _downloading = false;
++
++  Future<void> _editWebsite() async {
++    var text = _website;
++    final entered = await showDialog<String>(
++      context: context,
++      builder: (context) => AlertDialog(
++        title: const Text('Book website'),
++        content: TextFormField(
++          initialValue: _website,
++          autofocus: true,
++          keyboardType: TextInputType.url,
++          decoration: const InputDecoration(hintText: 'gutenberg.org'),
++          onChanged: (value) => text = value,
++          onFieldSubmitted: (value) => Navigator.pop(context, value),
++        ),
++        actions: [
++          TextButton(
++            onPressed: () => Navigator.pop(context, text),
++            child: const Text('Save'),
++          ),
++        ],
++      ),
++    );
++    var url = entered?.trim() ?? '';
++    if (url.isEmpty || !mounted) return;
++    if (!url.contains('://')) url = 'https://$url';
++    Prefs().bookWebsite = url;
++    setState(() => _website = url);
++    _controller?.loadUrl(urlRequest: URLRequest(url: WebUri(url)));
++  }
++
++  Future<void> _download(DownloadStartRequest request) async {
++    if (_downloading) return;
++    final url = request.url;
++    if (url.scheme != 'http' && url.scheme != 'https') {
++      AnxToast.show('This kind of download link is not supported.');
++      return;
++    }
++    setState(() {
++      _downloading = true;
++      _progress = null;
++    });
++
++    try {
++      // Send the site's cookies so downloads that need a login still work.
++      final cookies = await CookieManager.instance(
++              webViewEnvironment: webViewEnvironment)
++          .getCookies(url: url);
++      final temp = await getAnxTempDir();
++      final partial = File('${temp.path}/website_download');
++      final response = await Dio().download(
++        url.toString(),
++        partial.path,
++        options: Options(headers: {
++          if (request.userAgent != null) 'User-Agent': request.userAgent,
++          if (cookies.isNotEmpty)
++            'Cookie': cookies.map((c) => '${c.name}=${c.value}').join('; '),
++        }),
++        onReceiveProgress: (received, total) {
++          if (mounted && total > 0) {
++            setState(() => _progress = received / total);
++          }
++        },
++      );
++
++      final name = _fileName(request, response.headers);
++      if (name == null) {
++        await partial.delete();
++        AnxToast.show('That file is not a supported book format.');
++        return;
++      }
++      final file = await partial.rename('${temp.path}/$name');
++      if (mounted) Navigator.pop(context, file);
++    } catch (e) {
++      AnxToast.show('Download failed.');
++    } finally {
++      if (mounted) setState(() => _downloading = false);
++    }
++  }
++
++  String? _fileName(DownloadStartRequest request, Headers headers) {
++    final disposition = headers.value('content-disposition') ??
++        request.contentDisposition ??
++        '';
++    var name = RegExp(r'filename="?([^";]+)', caseSensitive: false)
++            .firstMatch(disposition)
++            ?.group(1) ??
++        request.suggestedFilename ??
++        (request.url.pathSegments.isEmpty
++            ? 'book'
++            : request.url.pathSegments.last);
++    name = name.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_').trim();
++
++    if (allowBookExtensions.contains(name.split('.').last.toLowerCase())) {
++      return name;
++    }
++    final mime = headers.value('content-type')?.split(';').first.trim() ??
++        request.mimeType;
++    final extension = _mimeExtensions[mime];
++    return extension == null ? null : '$name.$extension';
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    return Scaffold(
++      appBar: AppBar(
++        title: const Text('Get books'),
++        actions: [
++          IconButton(
++            icon: const Icon(Icons.arrow_back_ios),
++            tooltip: 'Previous page',
++            onPressed: () => _controller?.goBack(),
++          ),
++          IconButton(
++            icon: const Icon(Icons.home),
++            onPressed: _website.isEmpty
++                ? null
++                : () => _controller?.loadUrl(
++                    urlRequest: URLRequest(url: WebUri(_website))),
++          ),
++          IconButton(
++            icon: const Icon(Icons.edit),
++            tooltip: 'Change website',
++            onPressed: _editWebsite,
++          ),
++        ],
++      ),
++      body: Column(
++        children: [
++          if (_downloading) LinearProgressIndicator(value: _progress),
++          Expanded(
++            child: _website.isEmpty
++                ? Center(
++                    child: FilledButton(
++                      onPressed: _editWebsite,
++                      child: const Text('Set your book website'),
++                    ),
++                  )
++                : InAppWebView(
++                    webViewEnvironment: webViewEnvironment,
++                    initialUrlRequest: URLRequest(url: WebUri(_website)),
++                    initialSettings:
++                        InAppWebViewSettings(useOnDownloadStart: true),
++                    onWebViewCreated: (controller) => _controller = controller,
++                    onDownloadStarting: (controller, request) {
++                      _download(request);
++                      // Stops Windows from also saving its own copy.
++                      return DownloadStartResponse(
++                        handled: true,
++                        action: DownloadStartResponseAction.CANCEL,
++                      );
++                    },
++                  ),
++          ),
++        ],
++      ),
++    );
++  }
++}
 diff --git a/lib/page/home_page.dart b/lib/page/home_page.dart
 index ec559f0..b66c489 100644
 --- a/lib/page/home_page.dart
@@ -517,10 +728,18 @@ index ec559f0..b66c489 100644
              ),
            );
 diff --git a/lib/page/home_page/bookshelf_page.dart b/lib/page/home_page/bookshelf_page.dart
-index 1862ab4..6199700 100644
+index 1862ab4..10e5dce 100644
 --- a/lib/page/home_page/bookshelf_page.dart
 +++ b/lib/page/home_page/bookshelf_page.dart
-@@ -52,6 +52,15 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
+@@ -1,6 +1,7 @@
+ import 'dart:io';
+ import 'dart:math';
+ 
++import 'package:anx_reader/page/book_website_page.dart';
+ import 'package:anx_reader/config/shared_preference_provider.dart';
+ import 'package:anx_reader/enums/hint_key.dart';
+ import 'package:anx_reader/enums/sort_field.dart';
+@@ -52,6 +53,15 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
    final GlobalKey _tagButtonKey = GlobalKey();
    final TextEditingController _editTagController = TextEditingController();
  
@@ -536,6 +755,32 @@ index 1862ab4..6199700 100644
    @override
    bool get wantKeepAlive => true;
  
+@@ -74,6 +84,13 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
+     return File(sourcePath).copy(targetPath);
+   }
+ 
++  Future<void> _openBookWebsite() async {
++    final file = await Navigator.of(context).push<File>(
++      MaterialPageRoute(builder: (_) => const BookWebsitePage()),
++    );
++    if (file != null && mounted) importBookList([file], context, ref);
++  }
++
+   Future<void> _importBook() async {
+     FilePickerResult? result;
+     try {
+@@ -573,6 +590,11 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
+           icon: const Icon(Icons.add),
+           onPressed: _importBook,
+         ),
++        IconButton(
++          icon: const Icon(Icons.language),
++          tooltip: 'Get books from a website',
++          onPressed: _openBookWebsite,
++        ),
+         IconButton(
+             icon: const Icon(Icons.sort),
+             onPressed: () {
 diff --git a/lib/page/reading_page.dart b/lib/page/reading_page.dart
 index 3176052..3689bbb 100644
 --- a/lib/page/reading_page.dart
