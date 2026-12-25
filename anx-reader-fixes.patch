@@ -833,9 +833,18 @@ index 1862ab4..10e5dce 100644
              icon: const Icon(Icons.sort),
              onPressed: () {
 diff --git a/lib/page/reading_page.dart b/lib/page/reading_page.dart
-index 3176052..3689bbb 100644
+index 3176052..f8f4d74 100644
 --- a/lib/page/reading_page.dart
 +++ b/lib/page/reading_page.dart
+@@ -488,7 +488,7 @@ class ReadingPageState extends ConsumerState<ReadingPage>
+   }
+ 
+   Future<void> onLoadEnd() async {
+-    if (Prefs().autoSummaryPreviousContent) {
++    if (EnvVar.enableAIFeature && Prefs().autoSummaryPreviousContent) {
+       final delayLevel = Prefs().autoSummaryDelayLevel;
+       final now = DateTime.now();
+ 
 @@ -567,6 +567,9 @@ class ReadingPageState extends ConsumerState<ReadingPage>
            setState(() {
              _aiChat = null;
@@ -1054,10 +1063,10 @@ index 0000000..0aef53f
 +}
 diff --git a/lib/service/open_library.dart b/lib/service/open_library.dart
 new file mode 100644
-index 0000000..21f0b7f
+index 0000000..c6226ce
 --- /dev/null
 +++ b/lib/service/open_library.dart
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,198 @@
 +import 'dart:typed_data';
 +
 +import 'package:anx_reader/models/book.dart';
@@ -1120,6 +1129,10 @@ index 0000000..21f0b7f
 +// Genre or theme -> pattern found in Open Library subjects. The most telling
 +// ones come first, as they are used to search.
 +const _genres = {
++  'allegories': r'\ballegor',
++  'surrealism': r'\bsurreal',
++  'existentialism': r'\bexistential',
++  'psychological fiction': r'\bpsychological (fiction|thriller)',
 +  'dystopias': r'dystop',
 +  'vampires': r'\bvampires?\b',
 +  'dragons': r'\bdragons?\b',
@@ -1171,6 +1184,10 @@ index 0000000..21f0b7f
 +  };
 +}
 +
++bool _isComic(Iterable<String> subjects) => subjects.any(
++    (s) => RegExp(r'comic|manga|graphic novel', caseSensitive: false)
++        .hasMatch(s));
++
 +int _score(Iterable<String> genres) =>
 +    genres.fold(0, (sum, g) => sum + (_broad.contains(g) ? 1 : 2));
 +
@@ -1201,7 +1218,10 @@ index 0000000..21f0b7f
 +  final source = matches.reduce(
 +      (a, b) => b.subjects.length > a.subjects.length ? b : a);
 +  final genres = genresOf(source.subjects);
-+  if (genres.isEmpty) return const [];
++  // Broad genres alone ("friendship", "adventure") say too little.
++  final distinctive = genres.where((g) => !_broad.contains(g)).length;
++  if (distinctive == 0) return const [];
++  final comic = _isComic(source.subjects);
 +
 +  final top = genres.take(3).toList();
 +  final queries = [
@@ -1225,8 +1245,9 @@ index 0000000..21f0b7f
 +  for (final other in found) {
 +    if (_authors(other.author).any(excluded.contains)) continue;
 +    other.shared = genresOf(other.subjects).where(genres.contains).toList();
-+    final enough = genres.length == 1 ? 1 : 3;
-+    if (_score(other.shared) < enough) continue;
++    if (_isComic(other.subjects) != comic) continue;
++    final close = other.shared.where((g) => !_broad.contains(g)).length;
++    if (close < (distinctive > 1 ? 2 : 1)) continue;
 +    if (titles.add(other.title.toLowerCase())) candidates.add(other);
 +  }
 +  // Ties keep the search order, which is by popularity.
@@ -1365,6 +1386,32 @@ index 854e62a..8d078d4 100644
      SearchEngine(
        id: 'duckduckgo',
        name: 'DuckDuckGo',
+diff --git a/lib/service/translate/index.dart b/lib/service/translate/index.dart
+index 558f6e0..4559f3d 100644
+--- a/lib/service/translate/index.dart
++++ b/lib/service/translate/index.dart
+@@ -51,6 +51,10 @@ enum TranslateService {
+ }
+ 
+ TranslateService getTranslateService(String name) {
++  // A previously chosen AI translator falls back when AI is turned off.
++  if (name == 'ai' && !EnvVar.enableAIFeature) {
++    return TranslateService.microsoftApi;
++  }
+   if (name == 'microsoft') {
+     return TranslateService.microsoftApi;
+   }
+diff --git a/lib/utils/env_var.dart b/lib/utils/env_var.dart
+index 70bbb52..a42c65f 100644
+--- a/lib/utils/env_var.dart
++++ b/lib/utils/env_var.dart
+@@ -28,5 +28,5 @@ class EnvVar {
+   static bool get enableOpenAiConfig => !showBeian;
+   static bool get showTelegramLink => !showBeian;
+ 
+-  static bool get enableAIFeature => !isOhosStore;
++  static bool get enableAIFeature => false;
+ }
 diff --git a/lib/utils/save_file_to_download.dart b/lib/utils/save_file_to_download.dart
 index 89fb1bf..b7eb831 100644
 --- a/lib/utils/save_file_to_download.dart
@@ -1381,10 +1428,10 @@ index 89fb1bf..b7eb831 100644
  
 diff --git a/lib/widgets/book_detail/discover_sheets.dart b/lib/widgets/book_detail/discover_sheets.dart
 new file mode 100644
-index 0000000..81aa3a2
+index 0000000..8c81d87
 --- /dev/null
 +++ b/lib/widgets/book_detail/discover_sheets.dart
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,205 @@
 +import 'package:anx_reader/dao/book.dart';
 +import 'package:anx_reader/models/book.dart';
 +import 'package:anx_reader/service/open_library.dart';
@@ -1427,6 +1474,7 @@ index 0000000..81aa3a2
 +  Future<List<OnlineBook>> future,
 +  Widget Function(List<OnlineBook>) builder, {
 +  String empty = 'Nothing found.',
++  String failed = 'Could not reach Open Library.',
 +}) =>
 +    FutureBuilder<List<OnlineBook>>(
 +      future: future,
@@ -1435,7 +1483,7 @@ index 0000000..81aa3a2
 +          return const Center(child: CircularProgressIndicator());
 +        }
 +        if (snapshot.hasError) {
-+          return const Center(child: Text('Could not reach Open Library.'));
++          return Center(child: Text(failed, textAlign: TextAlign.center));
 +        }
 +        if (snapshot.data!.isEmpty) {
 +          return Center(child: Text(empty, textAlign: TextAlign.center));
@@ -1535,6 +1583,10 @@ index 0000000..81aa3a2
 +          children: [
 +            Text('Similar books',
 +                style: Theme.of(context).textTheme.titleLarge),
++            Text(
++              'Matched by genre, so treat these as rough picks.',
++              style: Theme.of(context).textTheme.bodySmall,
++            ),
 +            const SizedBox(height: 8),
 +            Expanded(
 +              child: _results(
@@ -1544,7 +1596,7 @@ index 0000000..81aa3a2
 +                  separatorBuilder: (_, __) => const Divider(height: 1),
 +                  itemBuilder: (context, i) => _row(context, books[i]),
 +                ),
-+                empty: 'No close genre matches found for this book.',
++                empty: 'No close matches found for this book.',
 +              ),
 +            ),
 +          ],
@@ -1748,6 +1800,24 @@ index 557d368..dc921c5 100644
            width: widget.axis == Axis.vertical ? 100 : double.infinity,
            decoration: widget.decoration,
            padding: const EdgeInsets.all(8),
+diff --git a/lib/widgets/reading_page/more_settings/other_settings.dart b/lib/widgets/reading_page/more_settings/other_settings.dart
+index 1a3c611..4df72b0 100644
+--- a/lib/widgets/reading_page/more_settings/other_settings.dart
++++ b/lib/widgets/reading_page/more_settings/other_settings.dart
+@@ -1,3 +1,4 @@
++import 'package:anx_reader/utils/env_var.dart';
+ import 'package:anx_reader/utils/platform_utils.dart';
+ 
+ import 'package:anx_reader/config/shared_preference_provider.dart';
+@@ -380,7 +381,7 @@ class _OtherSettingsState extends State<OtherSettings> {
+           autoAdjustReadingTheme(),
+           autoTranslateSelection(),
+           autoMarkSelection(),
+-          autoSummaryPreviousContent(),
++          if (EnvVar.enableAIFeature) autoSummaryPreviousContent(),
+           screenTimeout(),
+           pageTurningControl(),
+         ],
 diff --git a/lib/widgets/reading_page/more_settings/style_settings.dart b/lib/widgets/reading_page/more_settings/style_settings.dart
 index 18cf4d0..f385297 100644
 --- a/lib/widgets/reading_page/more_settings/style_settings.dart
