@@ -2254,10 +2254,10 @@ index 1862ab4..46d5af8 100644
              onPressed: () {
 diff --git a/lib/page/my_reading_page.dart b/lib/page/my_reading_page.dart
 new file mode 100644
-index 0000000..2b7c266
+index 0000000..a7ef234
 --- /dev/null
 +++ b/lib/page/my_reading_page.dart
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,206 @@
 +import 'package:anx_reader/service/hardcover.dart';
 +import 'package:anx_reader/service/open_library.dart';
 +import 'package:anx_reader/service/library_recommend.dart';
@@ -2358,6 +2358,49 @@ index 0000000..2b7c266
 +      subtitle: const Text('Saved to Downloads weekly (Android 10+).'),
 +    );
 +  }
++
++  int _goal = Prefs().prefs.getInt('dailyGoalMinutes') ?? 20;
++
++  void _changeGoal(int by) {
++    setState(() => _goal = (_goal + by).clamp(5, 240));
++    Prefs().prefs.setInt('dailyGoalMinutes', _goal);
++  }
++
++  Widget _goalCard() => Card(
++        margin: const EdgeInsets.all(12),
++        child: Padding(
++          padding: const EdgeInsets.all(16),
++          child: FutureBuilder<int>(
++            future: _today,
++            builder: (context, snapshot) {
++              final minutes = (snapshot.data ?? 0) ~/ 60;
++              return Column(
++                children: [
++                  Text('Today: $minutes of $_goal minutes',
++                      style: Theme.of(context).textTheme.titleMedium),
++                  const SizedBox(height: 8),
++                  LinearProgressIndicator(
++                      value: (minutes / _goal).clamp(0.0, 1.0)),
++                  Row(
++                    mainAxisAlignment: MainAxisAlignment.center,
++                    children: [
++                      IconButton(
++                        icon: const Icon(Icons.remove),
++                        onPressed: () => _changeGoal(-5),
++                      ),
++                      const Text('Goal'),
++                      IconButton(
++                        icon: const Icon(Icons.add),
++                        onPressed: () => _changeGoal(5),
++                      ),
++                    ],
++                  ),
++                ],
++              );
++            },
++          ),
++        ),
++      );
 +
 +  Widget _list(
 +    SavedList list,
