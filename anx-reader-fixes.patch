@@ -6601,10 +6601,10 @@ index d5decd87..783a8890 100644
        onLongPress: () {
 diff --git a/lib/widgets/bookshelf/book_panel.dart b/lib/widgets/bookshelf/book_panel.dart
 new file mode 100644
-index 00000000..dcf2ee3e
+index 00000000..b41a5dab
 --- /dev/null
 +++ b/lib/widgets/bookshelf/book_panel.dart
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,254 @@
 +import 'package:anx_reader/config/shared_preference_provider.dart';
 +import 'package:anx_reader/models/book.dart';
 +import 'package:anx_reader/page/book_detail.dart';
@@ -6685,13 +6685,13 @@ index 00000000..dcf2ee3e
 +          },
 +          child: LayoutBuilder(
 +            builder: (_, constraints) {
-+              final wide = constraints.maxWidth >= 600;
 +              // The panel floats over the grid, so nothing jumps around.
 +              return Stack(
 +                children: [
 +                  Positioned.fill(
 +                    child: Listener(
-+                      onPointerDown: (e) => _pressedAt = e.position,
++                      onPointerDown: (e) => _pressedAt =
++                          selectedBookId.value == null ? e.position : null,
 +                      onPointerMove: (e) {
 +                        final start = _pressedAt;
 +                        if (start != null &&
@@ -6712,33 +6712,7 @@ index 00000000..dcf2ee3e
 +                      ),
 +                    ),
 +                  ),
-+                  Positioned(
-+                    top: wide ? 0 : null,
-+                    left: wide ? null : 0,
-+                    right: 0,
-+                    bottom: 0,
-+                    width: wide ? 380 : null,
-+                    height: wide ? null : constraints.maxHeight * 0.72,
-+                    child: AnimatedSwitcher(
-+                      duration: const Duration(milliseconds: 300),
-+                      switchInCurve: Curves.easeOutCubic,
-+                      switchOutCurve: Curves.easeInCubic,
-+                      transitionBuilder: (panel, animation) => SlideTransition(
-+                        position: Tween(
-+                          begin: wide ? const Offset(1, 0) : const Offset(0, 1),
-+                          end: Offset.zero,
-+                        ).animate(animation),
-+                        child:
-+                            FadeTransition(opacity: animation, child: panel),
-+                      ),
-+                      child: selected == null
-+                          ? const SizedBox.shrink()
-+                          : KeyedSubtree(
-+                              key: ValueKey(selected.id),
-+                              child: _panel(context, selected, wide),
-+                            ),
-+                    ),
-+                  ),
++                  _DockedPanel(area: constraints.biggest, book: selected),
 +                ],
 +              );
 +            },
@@ -6774,18 +6748,114 @@ index 00000000..dcf2ee3e
 +          onTap: () => open(book),
 +        ),
 +      );
++}
 +
-+  Widget _panel(BuildContext context, Book book, bool wide) => Card(
++enum _Side { left, right, top, bottom }
++
++/// The details panel. Drag its handle to snap it to any side of the screen.
++class _DockedPanel extends StatefulWidget {
++  const _DockedPanel({required this.area, required this.book});
++
++  final Size area;
++  final Book? book;
++
++  @override
++  State<_DockedPanel> createState() => _DockedPanelState();
++}
++
++class _DockedPanelState extends State<_DockedPanel> {
++  _Side? _saved =
++      _Side.values.asNameMap()[Prefs().prefs.getString('panelSide')];
++  Offset _drag = Offset.zero;
++  bool _dragging = false;
++
++  // A drag or flick moves the panel to the side it was heading for.
++  void _release(Velocity velocity) {
++    final move = _drag + velocity.pixelsPerSecond * 0.15;
++    setState(() {
++      _dragging = false;
++      _drag = Offset.zero;
++      if (move.distance < 60) return;
++      _saved = move.dx.abs() > move.dy.abs()
++          ? (move.dx < 0 ? _Side.left : _Side.right)
++          : (move.dy < 0 ? _Side.top : _Side.bottom);
++      Prefs().prefs.setString('panelSide', _saved!.name);
++    });
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final area = widget.area;
++    final wide = area.width >= 600;
++    final side = _saved ?? (wide ? _Side.right : _Side.bottom);
++    // Stay above the floating navigation bar on phones.
++    final height =
++        area.height - (wide ? 0 : MediaQuery.paddingOf(context).bottom + 70);
++    final width = wide ? 380.0 : area.width * 0.85;
++    final (rect, from) = switch (side) {
++      _Side.left => (Rect.fromLTWH(0, 0, width, height), const Offset(-1, 0)),
++      _Side.right => (
++          Rect.fromLTWH(area.width - width, 0, width, height),
++          const Offset(1, 0)
++        ),
++      _Side.top => (
++          Rect.fromLTWH(0, 0, area.width, height * 0.72),
++          const Offset(0, -1)
++        ),
++      _Side.bottom => (
++          Rect.fromLTWH(0, height * 0.25, area.width, height * 0.75),
++          const Offset(0, 1)
++        ),
++    };
++    final book = widget.book;
++
++    return AnimatedPositioned.fromRect(
++      duration: _dragging ? Duration.zero : const Duration(milliseconds: 280),
++      curve: Curves.easeOutCubic,
++      rect: rect.shift(_drag),
++      child: AnimatedSwitcher(
++        duration: const Duration(milliseconds: 300),
++        switchInCurve: Curves.easeOutCubic,
++        switchOutCurve: Curves.easeInCubic,
++        transitionBuilder: (panel, animation) => SlideTransition(
++          position:
++              Tween(begin: from, end: Offset.zero).animate(animation),
++          child: FadeTransition(opacity: animation, child: panel),
++        ),
++        child: book == null
++            ? const SizedBox.shrink()
++            : KeyedSubtree(key: ValueKey(book.id), child: _card(book)),
++      ),
++    );
++  }
++
++  Widget _card(Book book) => Card(
++        margin: const EdgeInsets.all(8),
 +        clipBehavior: Clip.antiAlias,
-+        // The bottom margin keeps the panel above the floating navigation bar.
-+        margin: wide
-+            ? const EdgeInsets.fromLTRB(0, 0, 12, 12)
-+            : EdgeInsets.fromLTRB(
-+                8, 4, 8, MediaQuery.paddingOf(context).bottom + 76),
-+        child: BookDetail(
-+          key: ValueKey(book.id),
-+          book: book,
-+          onClose: () => selectedBookId.value = null,
++        child: Stack(
++          fit: StackFit.expand,
++          children: [
++            BookDetail(
++              key: ValueKey(book.id),
++              book: book,
++              onClose: () => selectedBookId.value = null,
++            ),
++            // Handle along the top, clear of the close button.
++            Positioned(
++              top: 0,
++              left: 0,
++              right: 64,
++              height: 48,
++              child: GestureDetector(
++                behavior: HitTestBehavior.opaque,
++                onPanStart: (_) => setState(() => _dragging = true),
++                onPanUpdate: (d) => setState(() => _drag += d.delta),
++                onPanEnd: (d) => _release(d.velocity),
++                onPanCancel: () => _release(Velocity.zero),
++                child: const Center(child: Icon(Icons.drag_handle)),
++              ),
++            ),
++          ],
 +        ),
 +      );
 +}
