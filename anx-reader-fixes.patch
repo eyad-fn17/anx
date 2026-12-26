@@ -611,13 +611,25 @@ index 95c8446..dee4401 100644
  
    set selectedSearchEngineId(String id) {
 diff --git a/lib/dao/reading_time.dart b/lib/dao/reading_time.dart
-index 57a6871..ed712db 100644
+index 57a6871..f9f563f 100644
 --- a/lib/dao/reading_time.dart
 +++ b/lib/dao/reading_time.dart
-@@ -284,6 +284,17 @@ class ReadingTimeDao extends BaseDao {
+@@ -284,6 +284,29 @@ class ReadingTimeDao extends BaseDao {
      return rows;
    }
  
++  /// (book id, day, seconds) for every day anything was read.
++  Future<List<(int, String, int)>> selectDailyByBook() =>
++      rawQueryList<(int, String, int)>(
++        'SELECT book_id, date, SUM(reading_time) AS total FROM $table '
++        'GROUP BY book_id, date',
++        mapper: (row) => (
++          row['book_id'] as int,
++          '${row['date']}',
++          row['total'] as int? ?? 0,
++        ),
++      );
++
 +  /// Seconds read today, across all books.
 +  Future<int> selectReadingTimeToday() async {
 +    final total = await rawQuerySingle(
@@ -1546,7 +1558,7 @@ index 7526376..565f123 100644
        ),
      );
 diff --git a/lib/page/book_player/epub_player.dart b/lib/page/book_player/epub_player.dart
-index 7f32d18..a82e8e8 100644
+index 7f32d18..501f328 100644
 --- a/lib/page/book_player/epub_player.dart
 +++ b/lib/page/book_player/epub_player.dart
 @@ -2,6 +2,8 @@ import 'dart:async';
@@ -1589,7 +1601,7 @@ index 7f32d18..a82e8e8 100644
      controller.addJavaScriptHandler(
          handlerName: 'onClick',
          callback: (args) {
-@@ -980,11 +994,92 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
+@@ -980,29 +994,124 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
        });
      }
      super.initState();
@@ -1685,13 +1697,15 @@ index 7f32d18..a82e8e8 100644
    }
  
    Future<void> saveReadingProgress() async {
-@@ -992,17 +1087,29 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
+     if (cfi == '' || widget.cfi != null) return;
      Book book = widget.book;
      book.lastReadPosition = cfi;
++    // Logged when first finished, not each time it is reopened.
++    final justFinished = percentage >= 0.98 && book.readingPercentage < 0.98;
      book.readingPercentage = percentage;
 +    await Prefs().prefs.setString(
 +        'lastRead_${book.id}', DateTime.now().toIso8601String());
-+    if (percentage >= 0.98) await logFinished(book.title);
++    if (justFinished) await logFinished(book.title);
      await bookDao.updateBook(book);
 -    if (mounted) {
 -      ref.read(bookListProvider.notifier).refresh();
@@ -1719,7 +1733,7 @@ index 7f32d18..a82e8e8 100644
      removeOverlay();
      super.dispose();
    }
-@@ -1111,6 +1218,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
+@@ -1111,6 +1220,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
        chapterTitle: chapterCurrentPage == 1 ? widget.book.title : chapterTitle,
        chapterPage: chapterCurrentPage,
        chapterPages: chapterTotalPages,
@@ -1727,7 +1741,7 @@ index 7f32d18..a82e8e8 100644
        bookProgress: percentage,
      );
    }
-@@ -1170,6 +1278,14 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
+@@ -1170,6 +1280,14 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
            children: [
              buildWebviewWithIOSWorkaround(context, url, initialCfi),
              readingInfoWidget(),
@@ -1776,12 +1790,15 @@ index 5994833..688dcd3 100644
          return Text('${(widget.bookProgress * 100).toStringAsFixed(2)}%',
 diff --git a/lib/page/book_website_page.dart b/lib/page/book_website_page.dart
 new file mode 100644
-index 0000000..6c4107d
+index 0000000..1d61840
 --- /dev/null
 +++ b/lib/page/book_website_page.dart
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,307 @@
++import 'dart:convert';
 +import 'dart:io';
 +
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:flutter/services.dart';
 +import 'package:anx_reader/config/shared_preference_provider.dart';
 +import 'package:anx_reader/page/home_page.dart';
 +import 'package:anx_reader/service/book.dart';
@@ -1800,9 +1817,44 @@ index 0000000..6c4107d
 +  'text/plain': 'txt',
 +};
 +
++/// Searches the reader's own website for a title and imports what they pick.
++Future<void> findOnMyWebsite(
++  BuildContext context,
++  WidgetRef ref,
++  String title,
++) async {
++  final short = title.split(RegExp(r'[:(\[]')).first.trim();
++  final file = await Navigator.of(context).push<File>(
++    MaterialPageRoute(builder: (_) => BookWebsitePage(search: short)),
++  );
++  if (file != null && context.mounted) importBookList([file], context, ref);
++}
++
++// Types into the site's own search box and submits it.
++String _searchScript(String title) => '''
++(() => {
++  const wanted = /search|query|keyword|^(q|s|term)\$/i;
++  const input = [...document.querySelectorAll('input')].find(i =>
++    ['text', 'search', ''].includes(i.getAttribute('type') || '') &&
++    i.getClientRects().length > 0 &&
++    (i.type === 'search' || [i.name, i.id, i.placeholder,
++      i.getAttribute('aria-label') || ''].some(v => wanted.test(v))));
++  if (!input) return false;
++  input.value = ${jsonEncode(title)};
++  input.dispatchEvent(new Event('input', { bubbles: true }));
++  if (input.form) input.form.requestSubmit();
++  else input.dispatchEvent(new KeyboardEvent('keydown',
++    { key: 'Enter', keyCode: 13, bubbles: true }));
++  return true;
++})()
++''';
++
 +/// Browses a website chosen by the user. Pops with the downloaded book file.
 +class BookWebsitePage extends StatefulWidget {
-+  const BookWebsitePage({super.key});
++  const BookWebsitePage({super.key, this.search});
++
++  /// A title to look up once the site has loaded.
++  final String? search;
 +
 +  @override
 +  State<BookWebsitePage> createState() => _BookWebsitePageState();
@@ -1813,6 +1865,22 @@ index 0000000..6c4107d
 +  String _website = Prefs().bookWebsite;
 +  double? _progress;
 +  bool _downloading = false;
++  late String? _pendingSearch = widget.search;
++
++  Future<void> _search(InAppWebViewController controller) async {
++    final title = _pendingSearch;
++    if (title == null) return;
++    _pendingSearch = null;
++    // Give sites that build their search box late a moment.
++    await Future<void>.delayed(const Duration(milliseconds: 800));
++    if (!mounted) return;
++    final found = await controller.evaluateJavascript(
++        source: _searchScript(title));
++    if (found != true && mounted) {
++      await Clipboard.setData(ClipboardData(text: title));
++      AnxToast.show('No search box found. Title copied, so you can paste it.');
++    }
++  }
 +
 +  Future<void> _editWebsite() async {
 +    var text = '';
@@ -2016,6 +2084,7 @@ index 0000000..6c4107d
 +                    initialSettings:
 +                        InAppWebViewSettings(useOnDownloadStart: true),
 +                    onWebViewCreated: (controller) => _controller = controller,
++                    onLoadStop: (controller, url) => _search(controller),
 +                    onDownloadStarting: (controller, request) {
 +                      _download(request);
 +                      // Stops Windows from also saving its own copy.
@@ -2254,10 +2323,13 @@ index 1862ab4..46d5af8 100644
              onPressed: () {
 diff --git a/lib/page/my_reading_page.dart b/lib/page/my_reading_page.dart
 new file mode 100644
-index 0000000..a7ef234
+index 0000000..e1c2728
 --- /dev/null
 +++ b/lib/page/my_reading_page.dart
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,233 @@
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:anx_reader/page/year_in_books_page.dart';
++import 'package:anx_reader/page/book_website_page.dart';
 +import 'package:anx_reader/service/hardcover.dart';
 +import 'package:anx_reader/service/open_library.dart';
 +import 'package:anx_reader/service/library_recommend.dart';
@@ -2269,14 +2341,14 @@ index 0000000..a7ef234
 +import 'package:flutter/material.dart';
 +
 +/// Daily goal, saved words and books to read later.
-+class MyReadingPage extends StatefulWidget {
++class MyReadingPage extends ConsumerStatefulWidget {
 +  const MyReadingPage({super.key});
 +
 +  @override
-+  State<MyReadingPage> createState() => _MyReadingPageState();
++  ConsumerState<MyReadingPage> createState() => _MyReadingPageState();
 +}
 +
-+class _MyReadingPageState extends State<MyReadingPage> {
++class _MyReadingPageState extends ConsumerState<MyReadingPage> {
 +  late final Future<int> _today = readingTimeDao.selectReadingTimeToday();
 +  Future<List<OnlineBook>>? _forYou;
 +
@@ -2406,6 +2478,7 @@ index 0000000..a7ef234
 +    SavedList list,
 +    String empty, {
 +    void Function(String, String)? onTap,
++    bool canFind = false,
 +  }) {
 +    final items = list.items;
 +    if (items.isEmpty) return Center(child: Text(empty));
@@ -2417,12 +2490,23 @@ index 0000000..a7ef234
 +          title: Text(title),
 +          subtitle: Text(subtitle),
 +          onTap: onTap == null ? null : () => onTap(title, subtitle),
-+          trailing: IconButton(
-+            icon: const Icon(Icons.delete_outline),
-+            onPressed: () async {
-+              await list.remove(title);
-+              if (mounted) setState(() {});
-+            },
++          trailing: Row(
++            mainAxisSize: MainAxisSize.min,
++            children: [
++              if (canFind)
++                IconButton(
++                  tooltip: 'Find on my website',
++                  icon: const Icon(Icons.travel_explore),
++                  onPressed: () => findOnMyWebsite(context, ref, title),
++                ),
++              IconButton(
++                icon: const Icon(Icons.delete_outline),
++                onPressed: () async {
++                  await list.remove(title);
++                  if (mounted) setState(() {});
++                },
++              ),
++            ],
 +          ),
 +        );
 +      },
@@ -2433,7 +2517,18 @@ index 0000000..a7ef234
 +  Widget build(BuildContext context) => DefaultTabController(
 +        length: 4,
 +        child: Scaffold(
-+          appBar: AppBar(title: const Text('My reading')),
++          appBar: AppBar(
++            title: const Text('My reading'),
++            actions: [
++              TextButton.icon(
++                onPressed: () => Navigator.of(context).push(
++                  MaterialPageRoute(builder: (_) => const YearInBooksPage()),
++                ),
++                icon: const Icon(Icons.insights),
++                label: const Text('Year in books'),
++              ),
++            ],
++          ),
 +          body: Column(
 +            children: [
 +              _goalCard(),
@@ -2453,7 +2548,8 @@ index 0000000..a7ef234
 +                    _list(savedWords, 'Words you look up appear here.'),
 +                    _list(wantToRead,
 +                        'Bookmark a book under Similar books to add it.',
-+                        onTap: openGoodreads),
++                        onTap: openGoodreads,
++                        canFind: true),
 +                    _list(finishLog, 'Books you finish appear here.',
 +                        onTap: _editNote),
 +                  ],
@@ -2563,6 +2659,219 @@ index 2393224..1366b09 100644
  Future<String> createZipFile(Map<String, dynamic> params) async {
    RootIsolateToken token = params['token'];
    final String prefsBackupFilePath = params['prefsBackupFilePath'];
+diff --git a/lib/page/year_in_books_page.dart b/lib/page/year_in_books_page.dart
+new file mode 100644
+index 0000000..dfe6a32
+--- /dev/null
++++ b/lib/page/year_in_books_page.dart
+@@ -0,0 +1,207 @@
++import 'package:anx_reader/dao/book.dart';
++import 'package:anx_reader/dao/reading_time.dart';
++import 'package:anx_reader/models/book.dart';
++import 'package:anx_reader/service/library_recommend.dart';
++import 'package:anx_reader/service/my_lists.dart';
++import 'package:anx_reader/widgets/bookshelf/book_cover.dart';
++import 'package:flutter/material.dart';
++
++class _Year {
++  _Year(this.seconds, this.days, this.finished, this.read);
++
++  final int seconds;
++  final int days;
++  final List<Book> finished;
++
++  /// Books read this year, the most read first.
++  final List<Book> read;
++}
++
++Future<_Year> _loadYear(int year) async {
++  final rows = await readingTimeDao.selectDailyByBook();
++  final books = await bookDao.selectAllBooks();
++
++  var seconds = 0;
++  final days = <String>{};
++  final perBook = <int, int>{};
++  final lastRead = <int, String>{};
++  for (final (bookId, date, time) in rows) {
++    if (date.compareTo(lastRead[bookId] ?? '') > 0) lastRead[bookId] = date;
++    if (!date.startsWith('$year')) continue;
++    seconds += time;
++    days.add(date);
++    perBook[bookId] = (perBook[bookId] ?? 0) + time;
++  }
++
++  // Books finished before the log existed count on the last day they were read.
++  final log = {for (final (title, note) in finishLog.items) title: note};
++  final finished = books.where((book) {
++    final date = log[book.title] ??
++        (book.readingPercentage >= 0.98 ? lastRead[book.id] : null);
++    return date?.startsWith('$year') ?? false;
++  }).toList();
++
++  final read = books.where((book) => perBook.containsKey(book.id)).toList()
++    ..sort((a, b) => perBook[b.id]!.compareTo(perBook[a.id]!));
++  return _Year(seconds, days.length, finished, read);
++}
++
++Future<List<MapEntry<String, int>>> _topGenres(_Year stats) async {
++  final counts = <String, int>{};
++  final seen = <int>{};
++  final books = [...stats.finished, ...stats.read]
++      .where((book) => seen.add(book.id))
++      .take(15);
++  for (final book in books) {
++    for (final genre in await genresForBook(book)) {
++      counts[genre] = (counts[genre] ?? 0) + 1;
++    }
++  }
++  final sorted = counts.entries.toList()
++    ..sort((a, b) => b.value.compareTo(a.value));
++  return sorted.take(5).toList();
++}
++
++/// Books finished, hours read and top genres for one year.
++class YearInBooksPage extends StatefulWidget {
++  const YearInBooksPage({super.key});
++
++  @override
++  State<YearInBooksPage> createState() => _YearInBooksPageState();
++}
++
++class _YearInBooksPageState extends State<YearInBooksPage> {
++  int _year = DateTime.now().year;
++  late Future<_Year> _stats;
++  late Future<List<MapEntry<String, int>>> _genres;
++
++  @override
++  void initState() {
++    super.initState();
++    _load();
++  }
++
++  void _load() {
++    _stats = _loadYear(_year);
++    _genres = _stats.then(_topGenres);
++  }
++
++  void _show(int year) => setState(() {
++        _year = year;
++        _load();
++      });
++
++  Widget _number(String value, String label) => Expanded(
++        child: Card(
++          child: Padding(
++            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 4),
++            child: Column(
++              children: [
++                Text(value, style: Theme.of(context).textTheme.headlineMedium),
++                Text(label, textAlign: TextAlign.center),
++              ],
++            ),
++          ),
++        ),
++      );
++
++  Widget _genreBars() => FutureBuilder<List<MapEntry<String, int>>>(
++        future: _genres,
++        builder: (context, snapshot) {
++          if (snapshot.connectionState != ConnectionState.done) {
++            return const LinearProgressIndicator();
++          }
++          final genres = snapshot.data ?? const <MapEntry<String, int>>[];
++          if (genres.isEmpty) {
++            return Text(snapshot.hasError
++                ? 'Genres need an internet connection.'
++                : 'No genres found yet.');
++          }
++          return Column(
++            crossAxisAlignment: CrossAxisAlignment.start,
++            children: [
++              for (final genre in genres) ...[
++                Text('${genre.key} · ${genre.value}'),
++                const SizedBox(height: 4),
++                LinearProgressIndicator(
++                    value: genre.value / genres.first.value),
++                const SizedBox(height: 12),
++              ],
++            ],
++          );
++        },
++      );
++
++  Widget _body(_Year stats) {
++    final theme = Theme.of(context).textTheme;
++    final hours = stats.seconds / 3600;
++    return ListView(
++      padding: const EdgeInsets.all(16),
++      children: [
++        Row(
++          children: [
++            _number('${stats.finished.length}', 'books finished'),
++            _number(hours.toStringAsFixed(hours < 10 ? 1 : 0), 'hours read'),
++            _number('${stats.days}', 'days reading'),
++          ],
++        ),
++        const SizedBox(height: 24),
++        Text('Top genres', style: theme.titleLarge),
++        const SizedBox(height: 12),
++        _genreBars(),
++        if (stats.read.isNotEmpty) ...[
++          const SizedBox(height: 12),
++          Text('Most read', style: theme.titleLarge),
++          ListTile(
++            contentPadding: EdgeInsets.zero,
++            leading: SizedBox(
++              width: 40,
++              height: 60,
++              child: BookCover(book: stats.read.first, radius: 4),
++            ),
++            title: Text(stats.read.first.title),
++            subtitle: Text(stats.read.first.author),
++          ),
++        ],
++        if (stats.finished.isNotEmpty) ...[
++          const SizedBox(height: 12),
++          Text('Finished', style: theme.titleLarge),
++          const SizedBox(height: 8),
++          Wrap(
++            spacing: 8,
++            runSpacing: 8,
++            children: [
++              for (final book in stats.finished)
++                SizedBox(width: 70, height: 105, child: BookCover(book: book)),
++            ],
++          ),
++        ],
++      ],
++    );
++  }
++
++  @override
++  Widget build(BuildContext context) => Scaffold(
++        appBar: AppBar(
++          title: Text('$_year in books'),
++          actions: [
++            IconButton(
++              icon: const Icon(Icons.chevron_left),
++              onPressed: () => _show(_year - 1),
++            ),
++            IconButton(
++              icon: const Icon(Icons.chevron_right),
++              onPressed:
++                  _year < DateTime.now().year ? () => _show(_year + 1) : null,
++            ),
++          ],
++        ),
++        body: FutureBuilder<_Year>(
++          future: _stats,
++          builder: (context, snapshot) => snapshot.hasData &&
++                  snapshot.connectionState == ConnectionState.done
++              ? _body(snapshot.data!)
++              : const Center(child: CircularProgressIndicator()),
++        ),
++      );
++}
 diff --git a/lib/providers/book_list.dart b/lib/providers/book_list.dart
 index b46d743..9247751 100644
 --- a/lib/providers/book_list.dart
@@ -2944,7 +3253,7 @@ index 0000000..16baf64
 +}
 diff --git a/lib/service/library_recommend.dart b/lib/service/library_recommend.dart
 new file mode 100644
-index 0000000..7e22437
+index 0000000..ceb75f0
 --- /dev/null
 +++ b/lib/service/library_recommend.dart
 @@ -0,0 +1,91 @@
@@ -2963,7 +3272,7 @@ index 0000000..7e22437
 +  return stars * (0.5 + progress.clamp(0.0, 1.0));
 +}
 +
-+Future<Set<String>> _genresFor(Book book) async {
++Future<Set<String>> genresForBook(Book book) async {
 +  final key = 'genres_${book.md5 ?? book.id}';
 +  final cached = Prefs().prefs.getStringList(key);
 +  if (cached != null) return cached.toSet();
@@ -2989,7 +3298,7 @@ index 0000000..7e22437
 +  final profile = <String, double>{};
 +  final liked = <(Book, Set<String>, double)>[];
 +  for (final book in ranked.take(10)) {
-+    final genres = await _genresFor(book);
++    final genres = await genresForBook(book);
 +    final weight = tasteWeight(book.rating, book.readingPercentage);
 +    for (final genre in genres) {
 +      profile[genre] = (profile[genre] ?? 0) + weight * genreWeight(genre);
@@ -3462,10 +3771,12 @@ index 89fb1bf..b7eb831 100644
  
 diff --git a/lib/widgets/book_detail/discover_sheets.dart b/lib/widgets/book_detail/discover_sheets.dart
 new file mode 100644
-index 0000000..44a20ab
+index 0000000..2c820ff
 --- /dev/null
 +++ b/lib/widgets/book_detail/discover_sheets.dart
-@@ -0,0 +1,291 @@
+@@ -0,0 +1,301 @@
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:anx_reader/page/book_website_page.dart';
 +import 'package:anx_reader/service/hardcover.dart';
 +import 'package:anx_reader/service/my_lists.dart';
 +import 'package:anx_reader/dao/book.dart';
@@ -3699,16 +4010,17 @@ index 0000000..44a20ab
 +}
 +
 +/// A suggested book: tap for Goodreads, or bookmark it for later.
-+class RecommendationTile extends StatefulWidget {
++class RecommendationTile extends ConsumerStatefulWidget {
 +  const RecommendationTile({super.key, required this.book});
 +
 +  final OnlineBook book;
 +
 +  @override
-+  State<RecommendationTile> createState() => _RecommendationTileState();
++  ConsumerState<RecommendationTile> createState() =>
++      _RecommendationTileState();
 +}
 +
-+class _RecommendationTileState extends State<RecommendationTile> {
++class _RecommendationTileState extends ConsumerState<RecommendationTile> {
 +  @override
 +  Widget build(BuildContext context) => _row(context, widget.book);
 +
@@ -3741,6 +4053,13 @@ index 0000000..44a20ab
 +                ),
 +              ),
 +              IconButton(
++                tooltip: 'Find on my website',
++                visualDensity: VisualDensity.compact,
++                icon: const Icon(Icons.travel_explore),
++                onPressed: () => findOnMyWebsite(context, ref, book.title),
++              ),
++              IconButton(
++                visualDensity: VisualDensity.compact,
 +                tooltip: 'Want to read',
 +                icon: Icon(wantToRead.contains(book.title)
 +                    ? Icons.bookmark
