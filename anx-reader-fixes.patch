@@ -248,14 +248,22 @@ index d8e1688..2e06643 100644
      console.log('search', opts)
      this.clearSearch()
 diff --git a/lib/config/shared_preference_provider.dart b/lib/config/shared_preference_provider.dart
-index 95c8446..cd94cd4 100644
+index 95c8446..c01fe95 100644
 --- a/lib/config/shared_preference_provider.dart
 +++ b/lib/config/shared_preference_provider.dart
-@@ -1783,6 +1783,12 @@ class Prefs extends ChangeNotifier {
+@@ -1783,6 +1783,20 @@ class Prefs extends ChangeNotifier {
    static const String _searchEnginesKey = 'searchEngines';
    static const String _selectedSearchEngineIdKey = 'selectedSearchEngineId';
  
 +  String get bookWebsite => prefs.getString('bookWebsite') ?? '';
++
++  List<String> get bookWebsites =>
++      prefs.getStringList('bookWebsites') ??
++      [if (bookWebsite.isNotEmpty) bookWebsite];
++
++  set bookWebsites(List<String> urls) {
++    prefs.setStringList('bookWebsites', urls);
++  }
 +
 +  set bookWebsite(String url) {
 +    prefs.setString('bookWebsite', url);
@@ -264,7 +272,7 @@ index 95c8446..cd94cd4 100644
    SearchDisplayMode get searchDisplayMode {
      return SearchDisplayMode.fromCode(
          prefs.getString('searchDisplayMode') ?? 'popup');
-@@ -1794,7 +1800,7 @@ class Prefs extends ChangeNotifier {
+@@ -1794,7 +1808,7 @@ class Prefs extends ChangeNotifier {
    }
  
    String get selectedSearchEngineId {
@@ -273,6 +281,28 @@ index 95c8446..cd94cd4 100644
    }
  
    set selectedSearchEngineId(String id) {
+diff --git a/lib/dao/reading_time.dart b/lib/dao/reading_time.dart
+index 57a6871..ed712db 100644
+--- a/lib/dao/reading_time.dart
++++ b/lib/dao/reading_time.dart
+@@ -284,6 +284,17 @@ class ReadingTimeDao extends BaseDao {
+     return rows;
+   }
+ 
++  /// Seconds read today, across all books.
++  Future<int> selectReadingTimeToday() async {
++    final total = await rawQuerySingle(
++      'SELECT SUM(reading_time) AS total_sum FROM $table '
++      'WHERE DATE(date) = DATE(?)',
++      arguments: [DateTime.now().toIso8601String().substring(0, 10)],
++      mapper: (row) => row['total_sum'] as int? ?? 0,
++    );
++    return total ?? 0;
++  }
++
+   Future<int> selectTotalReadingTimeByBookId(int bookId) async {
+     final total = await rawQuerySingle(
+       'SELECT SUM(reading_time) AS total_sum FROM $table WHERE book_id = ?',
 diff --git a/lib/enums/search_display_mode.dart b/lib/enums/search_display_mode.dart
 index 3699c83..e8a4893 100644
 --- a/lib/enums/search_display_mode.dart
@@ -287,7 +317,7 @@ index 3699c83..e8a4893 100644
    const SearchDisplayMode(this.code);
  
 diff --git a/lib/page/book_detail.dart b/lib/page/book_detail.dart
-index 7526376..b68acfc 100644
+index 7526376..15c7d1d 100644
 --- a/lib/page/book_detail.dart
 +++ b/lib/page/book_detail.dart
 @@ -15,6 +15,9 @@ import 'package:anx_reader/providers/sync.dart';
@@ -300,154 +330,157 @@ index 7526376..b68acfc 100644
  import 'package:anx_reader/utils/date/convert_seconds.dart';
  import 'package:anx_reader/utils/get_path/get_base_path.dart';
  import 'package:anx_reader/utils/log/common.dart';
-@@ -70,6 +73,143 @@ class _BookDetailState extends ConsumerState<BookDetail> {
+@@ -33,10 +36,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ import 'package:path/path.dart' as path;
+ 
+ class BookDetail extends ConsumerStatefulWidget {
+-  const BookDetail({super.key, required this.book});
++  const BookDetail({super.key, required this.book, this.onClose});
+ 
+   final Book book;
+ 
++  /// Set when shown inside the library panel.
++  final VoidCallback? onClose;
++
+   @override
+   ConsumerState<BookDetail> createState() => _BookDetailState();
+ }
+@@ -70,435 +76,125 @@ class _BookDetailState extends ConsumerState<BookDetail> {
      super.dispose();
    }
  
+-  @override
+-  Widget build(BuildContext context) {
+-    Widget buildBackground() {
+-      var bg = ShaderMask(
+-        shaderCallback: (rect) {
+-          return LinearGradient(
+-            begin: Alignment.topCenter,
+-            end: Alignment.bottomCenter,
+-            colors: [
+-              Theme.of(context).colorScheme.surface.withAlpha(200),
+-              Theme.of(context).colorScheme.surface.withAlpha(150),
+-              Theme.of(context).colorScheme.surface.withAlpha(10),
+-              // Colors.transparent,
+-            ],
+-          ).createShader(
+-            Rect.fromLTRB(0, 0, rect.width, rect.height),
+-          );
+-        },
+-        blendMode: BlendMode.dstATop,
+-        child: BookCover(
+-          book: _book,
+-          height: MediaQuery.of(context).size.height * 0.8,
+-          width: MediaQuery.of(context).size.width,
+-        ),
+-      );
+-      return Transform.scale(
+-        scale: 1.1,
+-        child: ImageFiltered(
+-          imageFilter: ImageFilter.blur(sigmaX: 10.0, sigmaY: 10.0),
+-          child: bg,
+-        ),
+-      );
 +  Future<void> _replaceCover(List<int> bytes) async {
 +    // Delete the existing cover image file
 +    final File oldCoverImageFile =
 +        File(widget.book.coverFullPath);
 +    if (await oldCoverImageFile.exists()) {
 +      await oldCoverImageFile.delete();
-+    }
-+
-+    String oldName = widget.book.coverPath
-+        .split('-')
-+        .sublist(0, widget.book.coverPath.split('-').length - 1)
-+        .join('');
-+    if (!oldName.startsWith('cover/')) {
-+      oldName = 'cover/$oldName';
-+    }
-+
-+    String newPath =
-+        '$oldName-${DateTime.now().millisecondsSinceEpoch.toString()}.png'
-+            .trim();
-+
-+    AnxLog.info('BookDetail: New path: $newPath');
-+    String newFullPath = getBasePath(newPath);
-+
-+    final File newCoverImageFile = File(newFullPath);
-+    await newCoverImageFile
-+        .writeAsBytes(bytes);
-+    widget.book.coverPath = newPath;
-+
-+    setState(() {
-+      widget.book.coverPath = newPath;
-+      bookDao.updateBook(widget.book);
-+      Sync().syncData(SyncDirection.upload, ref,
-+          trigger: SyncTrigger.auto);
-+      ref.read(bookListProvider.notifier).refresh();
-+    });
-+  }
-+
-+  Future<void> _findCoverOnline() async {
-+    final choice = await showCoverSearch(context, widget.book);
-+    if (choice == null) return;
-+    try {
-+      final bytes = await downloadCover(choice);
-+      if (mounted) await _replaceCover(bytes);
-+    } catch (e) {
-+      AnxLog.warning('BookDetail: cover download failed: $e');
-+      AnxToast.show('Could not download that cover.');
-+    }
-+  }
-+
-+  Future<void> _markFinished() async {
-+    widget.book.readingPercentage = 1;
-+    await bookDao.updateBook(widget.book);
-+    if (!mounted) return;
-+    setState(() {});
-+    Sync().syncData(SyncDirection.upload, ref, trigger: SyncTrigger.auto);
-+    ref.read(bookListProvider.notifier).refresh();
-+  }
-+
-+  Future<String?>? _estimateFuture;
-+  double? _estimateFor;
-+
-+  Widget _estimate() {
-+    // Worked out once per position, not on every rebuild.
-+    if (_estimateFor != widget.book.readingPercentage) {
-+      _estimateFor = widget.book.readingPercentage;
-+      _estimateFuture = readingTimeDao
-+          .selectTotalReadingTimeByBookId(widget.book.id)
-+          .then((spent) => readingEstimate(widget.book, spent));
-+    }
-+    return FutureBuilder<String?>(
-+      future: _estimateFuture,
-+      builder: (context, snapshot) {
-+        final text = snapshot.data;
-+        if (text == null) return const SizedBox.shrink();
-+        return Padding(
-+          padding: const EdgeInsets.only(bottom: 12),
-+          child: Row(
-+            mainAxisAlignment: MainAxisAlignment.center,
-+            children: [
-+              const Icon(Icons.schedule, size: 18),
-+              const SizedBox(width: 6),
-+              Flexible(
-+                child: Text(text,
-+                    style: Theme.of(context).textTheme.titleSmall),
-+              ),
-+            ],
-+          ),
-+        );
-+      },
-+    );
-+  }
-+
-+  Widget _actions() => SizedBox(
-+        width: double.infinity,
-+        child: Card(
-+          margin: const EdgeInsets.symmetric(vertical: 8),
-+          child: Padding(
-+            padding: const EdgeInsets.all(12),
-+            child: Column(
-+              children: [
-+                _estimate(),
-+                Wrap(
-+                  spacing: 8,
-+                  runSpacing: 4,
-+                  alignment: WrapAlignment.center,
-+                  children: [
-+                    FilledButton.tonalIcon(
-+                      onPressed: () =>
-+                          showRecommendations(context, widget.book),
-+                      icon: const Icon(Icons.auto_stories),
-+                      label: const Text('Similar books'),
-+                    ),
-+                    FilledButton.tonalIcon(
-+                      onPressed: _findCoverOnline,
-+                      icon: const Icon(Icons.image_search),
-+                      label: const Text('Find cover'),
-+                    ),
-+                    TextButton.icon(
-+                      onPressed: () => openGoodreads(
-+                          widget.book.title, knownAuthor(widget.book.author)),
-+                      icon: const Icon(Icons.open_in_new),
-+                      label: const Text('Goodreads'),
-+                    ),
-+                    if (widget.book.readingPercentage < 0.98)
-+                      TextButton.icon(
-+                        onPressed: _markFinished,
-+                        icon: const Icon(Icons.check),
-+                        label: const Text('Mark finished'),
-+                      ),
-+                  ],
-+                ),
-+              ],
-+            ),
-+          ),
-+        ),
-+      );
-+
-   @override
-   Widget build(BuildContext context) {
-     Widget buildBackground() {
-@@ -196,40 +336,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
-                   File image = File(result.files.single.path!);
+     }
  
-                   AnxLog.info('BookDetail: Image path: ${image.path}');
+-    Widget buildBookBaseDetail(double width) {
+-      TextStyle bookTitleStyle = TextStyle(
+-        fontSize: 24,
+-        fontFamily: 'SourceHanSerif',
+-        fontWeight: FontWeight.bold,
+-        color: Theme.of(context).textTheme.bodyLarge!.color,
+-      );
+-      TextStyle bookAuthorStyle = TextStyle(
+-        fontSize: 15,
+-        fontFamily: 'SourceHanSerif',
+-        color: Theme.of(context).textTheme.bodyLarge!.color,
+-      );
+-      double top = 60;
+-
+-      return SizedBox(
+-        height: 280 + top,
+-        child: Stack(
+-          children: [
+-            // background card
+-            Positioned(
+-              left: 0,
+-              top: 150 + top,
+-              child: SizedBox(
+-                  height: 120,
+-                  width: width,
+-                  child: FilledContainer(
+-                    margin: const EdgeInsets.only(bottom: 3),
+-                    child: Row(
+-                      children: [
+-                        const Spacer(),
+-                        // progress ring
+-                        Stack(
+-                          children: [
+-                            Container(
+-                              padding: const EdgeInsets.all(20),
+-                              width: 100,
+-                              height: 100,
+-                              child: CircularProgressIndicator(
+-                                value: widget.book.readingPercentage,
+-                                strokeWidth: 6,
+-                                backgroundColor: Colors.grey[400],
+-                                valueColor: AlwaysStoppedAnimation<Color>(
+-                                    Theme.of(context).colorScheme.primary),
+-                              ),
+-                            ),
+-                            Positioned.fill(
+-                              child: Center(
+-                                child: Text(
+-                                  "${(widget.book.readingPercentage * 100).toStringAsFixed(0)}%",
+-                                  style: const TextStyle(
+-                                    fontSize: 15,
+-                                    fontWeight: FontWeight.bold,
+-                                  ),
+-                                ),
+-                              ),
+-                            ),
+-                          ],
+-                        ),
+-                      ],
+-                    ),
+-                  )),
+-            ),
+-            // book cover
+-            Positioned(
+-              left: 20,
+-              top: 0 + top,
+-              child: GestureDetector(
+-                onTap: () async {
+-                  if (!isEditing) {
+-                    return;
+-                  }
+-
+-                  FilePickerResult? result;
+-                  try {
+-                    result = await FilePicker.platform.pickFiles(
+-                      type: FileType.image,
+-                      allowMultiple: false,
+-                    );
+-                  } catch (e) {
+-                    if (!context.mounted) return;
+-                    AnxToast.show(
+-                        L10n.of(context).filePickerFailed(e.toString()));
+-                    return;
+-                  }
+-
+-                  if (result == null) {
+-                    return;
+-                  }
+-
+-                  File image = File(result.files.single.path!);
+-
+-                  AnxLog.info('BookDetail: Image path: ${image.path}');
 -                  // Delete the existing cover image file
 -                  final File oldCoverImageFile =
 -                      File(widget.book.coverFullPath);
@@ -482,26 +515,666 @@ index 7526376..b68acfc 100644
 -                        trigger: SyncTrigger.auto);
 -                    ref.read(bookListProvider.notifier).refresh();
 -                  });
-+                  await _replaceCover(await image.readAsBytes());
-                 },
-                 child: Container(
-                   decoration: BoxDecoration(
-@@ -843,6 +950,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
-                                         constraints.maxWidth / 2 - 20),
-                                     buildTagEditor(),
-                                     buildEditButton(),
-+                                    _actions(),
-                                     const SizedBox(height: 5),
-                                     buildBookStatistics(),
-                                   ],
-@@ -865,6 +973,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
-                               buildBookBaseDetail(constraints.maxWidth),
-                               buildTagEditor(),
-                               buildEditButton(),
-+                              _actions(),
-                               const SizedBox(height: 5),
-                               buildBookStatistics(),
-                               const SizedBox(height: 15),
+-                },
+-                child: Container(
+-                  decoration: BoxDecoration(
+-                    borderRadius: BorderRadius.circular(10),
+-                    boxShadow: [
+-                      // Set the shadow
+-                      BoxShadow(
+-                        color: Colors.grey.withAlpha(128),
+-                        spreadRadius: 6,
+-                        blurRadius: 30,
+-                        offset: const Offset(0, 3),
+-                      ),
+-                    ],
+-                  ),
+-                  child: Hero(
+-                    tag: widget.book.coverFullPath,
+-                    child:
+-                        BookCover(book: widget.book, height: 230, width: 160),
+-                  ),
+-                ),
+-              ),
+-            ),
+-            // rating bar
+-            Positioned(
+-              left: 30,
+-              top: 240 + top,
+-              child: RatingBar.builder(
+-                initialRating: rating,
+-                minRating: 0,
+-                direction: Axis.horizontal,
+-                allowHalfRating: true,
+-                itemCount: 5,
+-                itemSize: 20,
+-                itemPadding: const EdgeInsets.symmetric(horizontal: 4.0),
+-                itemBuilder: (context, _) => const Icon(
+-                  Icons.star,
+-                  color: Colors.amber,
+-                ),
+-                onRatingUpdate: (rating) {
+-                  setState(() {
+-                    this.rating = rating;
+-                    updateBookRating(widget.book, rating);
+-                  });
+-                },
+-              ),
+-            ),
+-            // book title and author
+-            Positioned(
+-              left: 190,
+-              top: 5 + top,
+-              child: SizedBox(
+-                width: width - 190,
+-                height: 140,
+-                child: SingleChildScrollView(
+-                  child: Column(
+-                    crossAxisAlignment: CrossAxisAlignment.start,
+-                    children: [
+-                      TextFormField(
+-                        autofocus: true,
+-                        initialValue: widget.book.title,
+-                        enabled: isEditing,
+-                        style: bookTitleStyle,
+-                        maxLines: null,
+-                        minLines: 1,
+-                        decoration: const InputDecoration(
+-                          border: InputBorder.none,
+-                          isCollapsed: true,
+-                        ),
+-                        onChanged: (value) {
+-                          widget.book.title = value.replaceAll('\n', ' ');
+-                        },
+-                      ),
+-                      const SizedBox(height: 5),
+-                      TextFormField(
+-                        initialValue: widget.book.author,
+-                        enabled: isEditing,
+-                        style: bookAuthorStyle,
+-                        maxLines: null,
+-                        minLines: 1,
+-                        decoration: const InputDecoration(
+-                          border: InputBorder.none,
+-                          isCollapsed: true,
+-                        ),
+-                        onChanged: (value) {
+-                          widget.book.author = value;
+-                        },
+-                      ),
+-                    ],
+-                  ),
+-                ),
+-              ),
+-            ),
+-          ],
+-        ),
+-      );
++    String oldName = widget.book.coverPath
++        .split('-')
++        .sublist(0, widget.book.coverPath.split('-').length - 1)
++        .join('');
++    if (!oldName.startsWith('cover/')) {
++      oldName = 'cover/$oldName';
+     }
+ 
+-    Widget buildEditButton() {
+-      return Row(
+-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+-        children: [
+-          Flexible(
+-            child: HintBanner(
+-              hintKey: HintKey.editBookDetails,
+-              margin: EdgeInsets.only(right: 10),
+-              child: Text(L10n.of(context).bookDetailEditHint),
+-            ),
+-          ),
+-          // const Spacer(),
+-          isEditing
+-              ? OutlinedButton(
+-                  child: Row(
+-                    children: [
+-                      const Icon(Icons.save),
+-                      const SizedBox(width: 5),
+-                      Text(L10n.of(context).bookDetailSave),
+-                    ],
+-                  ),
+-                  onPressed: () {
+-                    setState(() {
+-                      isEditing = false;
+-                      bookDao.updateBook(widget.book);
+-                      Sync().syncData(SyncDirection.upload, ref,
+-                          trigger: SyncTrigger.manual);
+-                      ref.read(bookListProvider.notifier).refresh();
+-                    });
+-                  },
+-                )
+-              : OutlinedButton(
+-                  child: Row(
+-                    children: [
+-                      const Icon(Icons.edit),
+-                      const SizedBox(width: 5),
+-                      Text(L10n.of(context).bookDetailEdit),
+-                    ],
+-                  ),
+-                  onPressed: () {
+-                    setState(() {
+-                      isEditing = true;
+-                    });
+-                  }),
+-        ],
+-      );
++    String newPath =
++        '$oldName-${DateTime.now().millisecondsSinceEpoch.toString()}.png'
++            .trim();
++
++    AnxLog.info('BookDetail: New path: $newPath');
++    String newFullPath = getBasePath(newPath);
++
++    final File newCoverImageFile = File(newFullPath);
++    await newCoverImageFile
++        .writeAsBytes(bytes);
++    widget.book.coverPath = newPath;
++
++    setState(() {
++      widget.book.coverPath = newPath;
++      bookDao.updateBook(widget.book);
++      Sync().syncData(SyncDirection.upload, ref,
++          trigger: SyncTrigger.auto);
++      ref.read(bookListProvider.notifier).refresh();
++    });
++  }
++
++  Future<void> _findCoverOnline() async {
++    final choice = await showCoverSearch(context, widget.book);
++    if (choice == null) return;
++    try {
++      final bytes = await downloadCover(choice);
++      if (mounted) await _replaceCover(bytes);
++    } catch (e) {
++      AnxLog.warning('BookDetail: cover download failed: $e');
++      AnxToast.show('Could not download that cover.');
+     }
++  }
+ 
+-    Widget buildBookStatistics() {
+-      Widget buildNthBooksItem() {
+-        TextStyle textStyle = const TextStyle(
+-          fontSize: 15,
+-          color: Colors.grey,
+-        );
+-        TextStyle digitStyle = const TextStyle(
+-          fontSize: 30,
+-          fontWeight: FontWeight.bold,
+-        );
++  Future<void> _markFinished() async {
++    widget.book.readingPercentage = 1;
++    await bookDao.updateBook(widget.book);
++    if (!mounted) return;
++    setState(() {});
++    Sync().syncData(SyncDirection.upload, ref, trigger: SyncTrigger.auto);
++    ref.read(bookListProvider.notifier).refresh();
++  }
+ 
+-        return Padding(
+-          padding: const EdgeInsets.only(left: 20, right: 20),
+-          child: highlightDigit(
+-              context,
+-              L10n.of(context).bookDetailNthBook(widget.book.id),
+-              textStyle,
+-              digitStyle),
+-        );
+-      }
++  Future<String?>? _estimateFuture;
++  double? _estimateFor;
+ 
+-      Widget buildRankItem() {
++  Widget _estimate() {
++    // Worked out once per position, not on every rebuild.
++    if (_estimateFor != widget.book.readingPercentage) {
++      _estimateFor = widget.book.readingPercentage;
++      _estimateFuture = readingTimeDao
++          .selectTotalReadingTimeByBookId(widget.book.id)
++          .then((spent) => readingEstimate(widget.book, spent));
++    }
++    return FutureBuilder<String?>(
++      future: _estimateFuture,
++      builder: (context, snapshot) {
++        final text = snapshot.data;
++        if (text == null) return const SizedBox.shrink();
+         return Padding(
+-          padding: const EdgeInsets.only(left: 20, right: 20),
+-          child: RichText(
+-            text: TextSpan(
+-              children: [
+-                TextSpan(
+-                  text: rating.toString(),
+-                  style: TextStyle(
+-                    fontSize: 30,
+-                    fontWeight: FontWeight.bold,
+-                    color: Theme.of(context).textTheme.bodyLarge!.color,
+-                  ),
+-                ),
+-                const TextSpan(
+-                  text: ' / 5',
+-                  style: TextStyle(
+-                    fontSize: 15,
+-                    color: Colors.grey,
+-                  ),
+-                ),
+-              ],
+-            ),
+-          ),
+-        );
+-      }
+-
+-      Widget buildReadingTimeItem() {
+-        TextStyle digitStyle = TextStyle(
+-          fontSize: 30,
+-          fontWeight: FontWeight.bold,
+-          color: Theme.of(context).textTheme.bodyLarge!.color,
+-        );
+-        TextStyle textStyle = const TextStyle(
+-          fontSize: 15,
+-          color: Colors.grey,
+-        );
+-        return FutureBuilder<int>(
+-          future: readingTimeDao.selectTotalReadingTimeByBookId(widget.book.id),
+-          builder: (BuildContext context, AsyncSnapshot<int> snapshot) {
+-            if (snapshot.hasData) {
+-              int totalReadingTime = snapshot.data!;
+-              int hours = totalReadingTime ~/ 3600;
+-              int minutes = totalReadingTime % 3600 ~/ 60;
+-              return Padding(
+-                padding: const EdgeInsets.only(left: 20, right: 20),
+-                child: Row(
+-                  children: [
+-                    highlightDigit(
+-                      context,
+-                      L10n.of(context).commonHours(hours),
+-                      textStyle,
+-                      digitStyle,
+-                    ),
+-                    highlightDigit(
+-                      context,
+-                      L10n.of(context).commonMinutes(minutes),
+-                      textStyle,
+-                      digitStyle,
+-                    ),
+-                  ],
+-                ),
+-              );
+-            } else {
+-              return const Padding(
+-                padding: EdgeInsets.only(left: 20, right: 20),
+-                child: CircularProgressIndicator(),
+-              );
+-            }
+-          },
+-        );
+-      }
+-
+-      VerticalDivider verticalDivider = const VerticalDivider(
+-        color: Colors.black12,
+-        thickness: 1,
+-        indent: 15,
+-        endIndent: 15,
+-      );
+-
+-      return SizedBox(
+-        height: 130,
+-        width: MediaQuery.of(context).size.width,
+-        child: FilledContainer(
+-          child: ListView(
+-            padding: const EdgeInsets.symmetric(horizontal: 10),
+-            scrollDirection: Axis.horizontal,
++          padding: const EdgeInsets.only(bottom: 12),
++          child: Row(
++            mainAxisAlignment: MainAxisAlignment.center,
+             children: [
+-              Row(
+-                children: [
+-                  buildNthBooksItem(),
+-                  verticalDivider,
+-                  buildRankItem(),
+-                  verticalDivider,
+-                  buildReadingTimeItem(),
+-                ],
++              const Icon(Icons.schedule, size: 18),
++              const SizedBox(width: 6),
++              Flexible(
++                child: Text(text,
++                    style: Theme.of(context).textTheme.titleSmall),
+               ),
+             ],
+           ),
+-        ),
+-      );
++        );
++      },
++    );
++  }
++
++  Future<void> _pickCover() async {
++    FilePickerResult? result;
++    try {
++      result = await FilePicker.platform
++          .pickFiles(type: FileType.image, allowMultiple: false);
++    } catch (e) {
++      if (!mounted) return;
++      AnxToast.show(L10n.of(context).filePickerFailed(e.toString()));
++      return;
+     }
++    if (result == null) return;
++    await _replaceCover(await File(result.files.single.path!).readAsBytes());
++  }
+ 
++  void _toggleEdit() {
++    if (isEditing) {
++      bookDao.updateBook(widget.book);
++      Sync().syncData(SyncDirection.upload, ref, trigger: SyncTrigger.manual);
++      ref.read(bookListProvider.notifier).refresh();
++    }
++    setState(() => isEditing = !isEditing);
++  }
++
++  void _read() => pushToReadingPage(ref, context, widget.book);
++
++  @override
++  Widget build(BuildContext context) {
+     Widget buildTagEditor() {
+       return FilledContainer(
+         width: MediaQuery.of(context).size.width,
+@@ -714,7 +410,6 @@ class _BookDetailState extends ConsumerState<BookDetail> {
+       );
+     }
+ 
+-    Widget buildMoreDetail() {
+       Widget buildReadingDetail() {
+         return FutureBuilder<List<ReadingTime>>(
+           future: readingTimeDao.selectReadingTimeByBookId(widget.book.id),
+@@ -753,132 +448,159 @@ class _BookDetailState extends ConsumerState<BookDetail> {
+         );
+       }
+ 
+-      TextStyle textStyle = const TextStyle(
+-        fontSize: 15,
+-        fontWeight: FontWeight.bold,
+-      );
+-      return SingleChildScrollView(
+-        child: SizedBox(
+-            // height: 500,
+-            width: MediaQuery.of(context).size.width,
+-            child: FilledContainer(
+-              padding: const EdgeInsets.all(12),
+-              child: Column(
+-                crossAxisAlignment: CrossAxisAlignment.start,
+-                children: [
+-                  Text(
+-                    '${L10n.of(context).bookDetailFileFormat}$_bookFileFormat',
+-                    style: textStyle,
+-                  ),
+-                  Text(
+-                    '${L10n.of(context).bookDetailImportDate}${widget.book.createTime.toString().substring(0, 10)}',
+-                    style: textStyle,
+-                  ),
+-                  Text(
+-                    '${L10n.of(context).bookDetailLastReadDate}${widget.book.updateTime.toString().substring(0, 10)}',
+-                    style: textStyle,
+-                  ),
+-                  const Divider(),
+-                  SizedBox(
+-                    // height: 200,
+-                    child: buildReadingDetail(),
+-                  ),
+-                ],
++    final theme = Theme.of(context).textTheme;
++    final book = widget.book;
++    final progress = book.readingPercentage.clamp(0.0, 1.0);
++    final description =
++        (book.description ?? '').replaceAll(RegExp(r'<[^>]*>'), '').trim();
++
++    Widget field(
++      String value,
++      TextStyle? style,
++      ValueChanged<String> onChanged,
++    ) =>
++        TextFormField(
++          initialValue: value,
++          enabled: isEditing,
++          style: style?.copyWith(color: theme.bodyLarge?.color),
++          maxLines: null,
++          decoration: const InputDecoration(
++              border: InputBorder.none, isCollapsed: true),
++          onChanged: onChanged,
++        );
++
++    final header = Row(
++      crossAxisAlignment: CrossAxisAlignment.start,
++      children: [
++        // Tapping the cover opens the book, or replaces it while editing.
++        GestureDetector(
++          onTap: isEditing ? _pickCover : _read,
++          child: SizedBox(
++            width: 110,
++            height: 165,
++            child: BookCover(book: book),
++          ),
++        ),
++        const SizedBox(width: 12),
++        Expanded(
++          child: Column(
++            crossAxisAlignment: CrossAxisAlignment.start,
++            children: [
++              field(book.title, theme.titleLarge,
++                  (v) => book.title = v.replaceAll('\n', ' ')),
++              const SizedBox(height: 4),
++              field(book.author, theme.bodyMedium, (v) => book.author = v),
++              const SizedBox(height: 8),
++              RatingBar.builder(
++                initialRating: rating,
++                minRating: 0,
++                allowHalfRating: true,
++                itemCount: 5,
++                itemSize: 22,
++                itemBuilder: (_, __) =>
++                    const Icon(Icons.star, color: Colors.amber),
++                onRatingUpdate: (value) {
++                  setState(() => rating = value);
++                  updateBookRating(book, value);
++                },
+               ),
+-            )),
+-      );
+-    }
++              const SizedBox(height: 10),
++              LinearProgressIndicator(value: progress),
++              const SizedBox(height: 4),
++              Text('${(progress * 100).round()}% read'),
++            ],
++          ),
++        ),
++      ],
++    );
+ 
+-    return Scaffold(
+-      // backgroundColor: Colors.transparent,
+-      body: NotificationListener<ScrollNotification>(
+-        onNotification: (ScrollNotification notification) {
+-          if (notification is ScrollUpdateNotification) {
+-            setState(() {
+-              _isCollapsed = notification.metrics.pixels > 0;
+-            });
+-          }
+-          return false;
+-        },
+-        child: Stack(
+-          children: [
+-            buildBackground(),
+-            CustomScrollView(
+-              slivers: [
+-                SliverAppBar(
+-                  expandedHeight: 0,
+-                  pinned: true,
+-                  stretch: true,
+-                  backgroundColor: _isCollapsed
+-                      ? Theme.of(context).colorScheme.surface.withAlpha(80)
+-                      : Colors.transparent,
+-                  title: AnimatedOpacity(
+-                    opacity: _isCollapsed ? 1.0 : 0.0,
+-                    duration: const Duration(milliseconds: 300),
+-                    child: FittedBox(
+-                      fit: BoxFit.scaleDown,
+-                      child: Text(
+-                        widget.book.title,
+-                        style: const TextStyle(fontSize: 16),
+-                        maxLines: 1,
+-                        overflow: TextOverflow.ellipsis,
+-                      ),
+-                    ),
+-                  ),
+-                  centerTitle: true,
+-                ),
+-                SliverToBoxAdapter(
+-                  child: Padding(
+-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+-                    child: LayoutBuilder(
+-                      builder: (context, constraints) {
+-                        if (constraints.maxWidth > 600) {
+-                          return Row(
+-                            children: [
+-                              Expanded(
+-                                flex: 1,
+-                                child: Column(
+-                                  children: [
+-                                    buildBookBaseDetail(
+-                                        constraints.maxWidth / 2 - 20),
+-                                    buildTagEditor(),
+-                                    buildEditButton(),
+-                                    const SizedBox(height: 5),
+-                                    buildBookStatistics(),
+-                                  ],
+-                                ),
+-                              ),
+-                              const SizedBox(width: 20),
+-                              Expanded(
+-                                flex: 1,
+-                                child: Padding(
+-                                  padding: const EdgeInsets.only(
+-                                      top: 20, bottom: 20),
+-                                  child: buildMoreDetail(),
+-                                ),
+-                              ),
+-                            ],
+-                          );
+-                        } else {
+-                          return Column(
+-                            children: [
+-                              buildBookBaseDetail(constraints.maxWidth),
+-                              buildTagEditor(),
+-                              buildEditButton(),
+-                              const SizedBox(height: 5),
+-                              buildBookStatistics(),
+-                              const SizedBox(height: 15),
+-                              buildMoreDetail(),
+-                            ],
+-                          );
+-                        }
+-                      },
+-                    ),
+-                  ),
++    final content = SingleChildScrollView(
++      padding: const EdgeInsets.all(16),
++      child: Column(
++        crossAxisAlignment: CrossAxisAlignment.stretch,
++        children: [
++          if (widget.onClose != null)
++            Align(
++              alignment: Alignment.centerRight,
++              child: IconButton(
++                icon: const Icon(Icons.close),
++                onPressed: widget.onClose,
++              ),
++            ),
++          header,
++          const SizedBox(height: 12),
++          FilledButton.icon(
++            onPressed: _read,
++            icon: const Icon(Icons.menu_book),
++            label: Text(progress > 0 ? 'Continue reading' : 'Read'),
++          ),
++          const SizedBox(height: 12),
++          _estimate(),
++          Wrap(
++            spacing: 8,
++            alignment: WrapAlignment.center,
++            children: [
++              TextButton.icon(
++                onPressed: () => showRecommendations(context, book),
++                icon: const Icon(Icons.auto_stories),
++                label: const Text('Similar books'),
++              ),
++              TextButton.icon(
++                onPressed: _toggleEdit,
++                icon: Icon(isEditing ? Icons.save : Icons.edit),
++                label: Text(isEditing
++                    ? L10n.of(context).bookDetailSave
++                    : L10n.of(context).bookDetailEdit),
++              ),
++              TextButton.icon(
++                onPressed: _findCoverOnline,
++                icon: const Icon(Icons.image_search),
++                label: const Text('Find cover'),
++              ),
++              if (progress < 0.98)
++                TextButton.icon(
++                  onPressed: _markFinished,
++                  icon: const Icon(Icons.check),
++                  label: const Text('Mark finished'),
+                 ),
+-              ],
++              TextButton.icon(
++                onPressed: () =>
++                    openGoodreads(book.title, knownAuthor(book.author)),
++                icon: const Icon(Icons.open_in_new),
++                label: const Text('Goodreads'),
++              ),
++            ],
++          ),
++          buildTagEditor(),
++          if (description.isNotEmpty)
++            Padding(
++              padding: const EdgeInsets.symmetric(vertical: 12),
++              child: Text(description),
+             ),
+-          ],
++          ExpansionTile(
++            tilePadding: EdgeInsets.zero,
++            title: const Text('Reading history and file'),
++            expandedCrossAxisAlignment: CrossAxisAlignment.start,
++            children: [
++              Text('${L10n.of(context).bookDetailFileFormat}$_bookFileFormat'),
++              Text('${L10n.of(context).bookDetailImportDate}'
++                  '${book.createTime.toString().substring(0, 10)}'),
++              const Divider(),
++              buildReadingDetail(),
++            ],
++          ),
++        ],
++      ),
++    );
++
++    // Inside the library panel there is no page around the details.
++    if (widget.onClose != null) return content;
++    return Scaffold(
++      appBar: AppBar(),
++      body: Center(
++        child: ConstrainedBox(
++          constraints: const BoxConstraints(maxWidth: 640),
++          child: content,
+         ),
+       ),
+     );
 diff --git a/lib/page/book_player/epub_player.dart b/lib/page/book_player/epub_player.dart
 index 7f32d18..a451acf 100644
 --- a/lib/page/book_player/epub_player.dart
@@ -572,10 +1245,10 @@ index 7f32d18..a451acf 100644
    }
 diff --git a/lib/page/book_website_page.dart b/lib/page/book_website_page.dart
 new file mode 100644
-index 0000000..d60e102
+index 0000000..6c4107d
 --- /dev/null
 +++ b/lib/page/book_website_page.dart
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,252 @@
 +import 'dart:io';
 +
 +import 'package:anx_reader/config/shared_preference_provider.dart';
@@ -611,13 +1284,12 @@ index 0000000..d60e102
 +  bool _downloading = false;
 +
 +  Future<void> _editWebsite() async {
-+    var text = _website;
++    var text = '';
 +    final entered = await showDialog<String>(
 +      context: context,
 +      builder: (context) => AlertDialog(
 +        title: const Text('Book website'),
 +        content: TextFormField(
-+          initialValue: _website,
 +          autofocus: true,
 +          keyboardType: TextInputType.url,
 +          decoration: const InputDecoration(hintText: 'gutenberg.org'),
@@ -635,9 +1307,25 @@ index 0000000..d60e102
 +    var url = entered?.trim() ?? '';
 +    if (url.isEmpty || !mounted) return;
 +    if (!url.contains('://')) url = 'https://$url';
++    Prefs().bookWebsites = {...Prefs().bookWebsites, url}.toList();
++    _open(url);
++  }
++
++  void _open(String url) {
 +    Prefs().bookWebsite = url;
 +    setState(() => _website = url);
 +    _controller?.loadUrl(urlRequest: URLRequest(url: WebUri(url)));
++  }
++
++  void _removeCurrent() {
++    final rest = Prefs().bookWebsites..remove(_website);
++    Prefs().bookWebsites = rest;
++    if (rest.isNotEmpty) return _open(rest.first);
++    Prefs().bookWebsite = '';
++    setState(() {
++      _website = '';
++      _controller = null;
++    });
 +  }
 +
 +  Future<void> _download(DownloadStartRequest request) async {
@@ -745,10 +1433,29 @@ index 0000000..d60e102
 +                : () => _controller?.loadUrl(
 +                    urlRequest: URLRequest(url: WebUri(_website))),
 +          ),
-+          IconButton(
-+            icon: const Icon(Icons.edit),
-+            tooltip: 'Change website',
-+            onPressed: _editWebsite,
++          PopupMenuButton<String>(
++            icon: const Icon(Icons.more_vert),
++            // '+' adds a site, '-' removes this one, anything else opens it.
++            onSelected: (value) {
++              if (value == '+') {
++                _editWebsite();
++              } else if (value == '-') {
++                _removeCurrent();
++              } else {
++                _open(value);
++              }
++            },
++            itemBuilder: (_) => [
++              for (final site in Prefs().bookWebsites)
++                CheckedPopupMenuItem(
++                  value: site,
++                  checked: site == _website,
++                  child: Text(Uri.tryParse(site)?.host ?? site),
++                ),
++              const PopupMenuItem(value: '+', child: Text('Add website')),
++              if (_website.isNotEmpty)
++                const PopupMenuItem(value: '-', child: Text('Remove this one')),
++            ],
 +          ),
 +        ],
 +      ),
@@ -849,19 +1556,20 @@ index ec559f0..b66c489 100644
              ),
            );
 diff --git a/lib/page/home_page/bookshelf_page.dart b/lib/page/home_page/bookshelf_page.dart
-index 1862ab4..c0071eb 100644
+index 1862ab4..fb2aceb 100644
 --- a/lib/page/home_page/bookshelf_page.dart
 +++ b/lib/page/home_page/bookshelf_page.dart
-@@ -1,6 +1,8 @@
+@@ -1,6 +1,9 @@
  import 'dart:io';
  import 'dart:math';
  
++import 'package:anx_reader/page/my_reading_page.dart';
 +import 'package:anx_reader/widgets/bookshelf/book_panel.dart';
 +import 'package:anx_reader/page/book_website_page.dart';
  import 'package:anx_reader/config/shared_preference_provider.dart';
  import 'package:anx_reader/enums/hint_key.dart';
  import 'package:anx_reader/enums/sort_field.dart';
-@@ -52,6 +54,16 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
+@@ -52,6 +55,16 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
    final GlobalKey _tagButtonKey = GlobalKey();
    final TextEditingController _editTagController = TextEditingController();
  
@@ -878,7 +1586,7 @@ index 1862ab4..c0071eb 100644
    @override
    bool get wantKeepAlive => true;
  
-@@ -74,6 +86,13 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
+@@ -74,6 +87,13 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
      return File(sourcePath).copy(targetPath);
    }
  
@@ -892,7 +1600,7 @@ index 1862ab4..c0071eb 100644
    Future<void> _importBook() async {
      FilePickerResult? result;
      try {
-@@ -480,7 +499,8 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
+@@ -480,7 +500,8 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
        children: [
          buildFilterBar(),
          Expanded(
@@ -902,7 +1610,7 @@ index 1862ab4..c0071eb 100644
              onDragDone: (detail) async {
                List<File> files = [];
                for (var file in detail.files) {
-@@ -531,6 +551,7 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
+@@ -531,6 +552,7 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
                ],
              ),
            ),
@@ -910,10 +1618,17 @@ index 1862ab4..c0071eb 100644
          ),
        ],
      );
-@@ -573,6 +594,11 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
+@@ -573,6 +595,18 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
            icon: const Icon(Icons.add),
            onPressed: _importBook,
          ),
++        IconButton(
++          icon: const Icon(Icons.collections_bookmark_outlined),
++          tooltip: 'My reading',
++          onPressed: () => Navigator.of(context).push(
++            MaterialPageRoute(builder: (_) => const MyReadingPage()),
++          ),
++        ),
 +        IconButton(
 +          icon: const Icon(Icons.language),
 +          tooltip: 'Get books from a website',
@@ -922,6 +1637,120 @@ index 1862ab4..c0071eb 100644
          IconButton(
              icon: const Icon(Icons.sort),
              onPressed: () {
+diff --git a/lib/page/my_reading_page.dart b/lib/page/my_reading_page.dart
+new file mode 100644
+index 0000000..dd19a8d
+--- /dev/null
++++ b/lib/page/my_reading_page.dart
+@@ -0,0 +1,108 @@
++import 'package:anx_reader/config/shared_preference_provider.dart';
++import 'package:anx_reader/dao/reading_time.dart';
++import 'package:anx_reader/service/my_lists.dart';
++import 'package:anx_reader/widgets/book_detail/discover_sheets.dart';
++import 'package:flutter/material.dart';
++
++/// Daily goal, saved words and books to read later.
++class MyReadingPage extends StatefulWidget {
++  const MyReadingPage({super.key});
++
++  @override
++  State<MyReadingPage> createState() => _MyReadingPageState();
++}
++
++class _MyReadingPageState extends State<MyReadingPage> {
++  late final Future<int> _today = readingTimeDao.selectReadingTimeToday();
++  int _goal = Prefs().prefs.getInt('dailyGoalMinutes') ?? 20;
++
++  void _changeGoal(int by) {
++    setState(() => _goal = (_goal + by).clamp(5, 240));
++    Prefs().prefs.setInt('dailyGoalMinutes', _goal);
++  }
++
++  Widget _goalCard() => Card(
++        margin: const EdgeInsets.all(12),
++        child: Padding(
++          padding: const EdgeInsets.all(16),
++          child: FutureBuilder<int>(
++            future: _today,
++            builder: (context, snapshot) {
++              final minutes = (snapshot.data ?? 0) ~/ 60;
++              return Column(
++                children: [
++                  Text('Today: $minutes of $_goal minutes',
++                      style: Theme.of(context).textTheme.titleMedium),
++                  const SizedBox(height: 8),
++                  LinearProgressIndicator(
++                      value: (minutes / _goal).clamp(0.0, 1.0)),
++                  Row(
++                    mainAxisAlignment: MainAxisAlignment.center,
++                    children: [
++                      IconButton(
++                        icon: const Icon(Icons.remove),
++                        onPressed: () => _changeGoal(-5),
++                      ),
++                      const Text('Goal'),
++                      IconButton(
++                        icon: const Icon(Icons.add),
++                        onPressed: () => _changeGoal(5),
++                      ),
++                    ],
++                  ),
++                ],
++              );
++            },
++          ),
++        ),
++      );
++
++  Widget _list(SavedList list, String empty, {bool books = false}) {
++    final items = list.items;
++    if (items.isEmpty) return Center(child: Text(empty));
++    return ListView.builder(
++      itemCount: items.length,
++      itemBuilder: (context, i) {
++        final (title, subtitle) = items[i];
++        return ListTile(
++          title: Text(title),
++          subtitle: Text(subtitle),
++          onTap: books ? () => openGoodreads(title, subtitle) : null,
++          trailing: IconButton(
++            icon: const Icon(Icons.delete_outline),
++            onPressed: () async {
++              await list.remove(title);
++              if (mounted) setState(() {});
++            },
++          ),
++        );
++      },
++    );
++  }
++
++  @override
++  Widget build(BuildContext context) => DefaultTabController(
++        length: 2,
++        child: Scaffold(
++          appBar: AppBar(title: const Text('My reading')),
++          body: Column(
++            children: [
++              _goalCard(),
++              const TabBar(
++                tabs: [Tab(text: 'Saved words'), Tab(text: 'Want to read')],
++              ),
++              Expanded(
++                child: TabBarView(
++                  children: [
++                    _list(savedWords, 'Words you look up appear here.'),
++                    _list(wantToRead,
++                        'Bookmark a book under Similar books to add it.',
++                        books: true),
++                  ],
++                ),
++              ),
++            ],
++          ),
++        ),
++      );
++}
 diff --git a/lib/page/reading_page.dart b/lib/page/reading_page.dart
 index 3176052..f8f4d74 100644
 --- a/lib/page/reading_page.dart
@@ -1171,6 +2000,46 @@ index 0000000..0aef53f
 +  }
 +  return const [];
 +}
+diff --git a/lib/service/my_lists.dart b/lib/service/my_lists.dart
+new file mode 100644
+index 0000000..ad28204
+--- /dev/null
++++ b/lib/service/my_lists.dart
+@@ -0,0 +1,34 @@
++import 'dart:convert';
++
++import 'package:anx_reader/config/shared_preference_provider.dart';
++
++/// Small lists kept on this device: each entry has a title and a subtitle.
++class SavedList {
++  const SavedList(this._key);
++
++  final String _key;
++
++  List<(String, String)> get items => [
++        for (final raw in Prefs().prefs.getStringList(_key) ?? const <String>[])
++          (jsonDecode(raw)[0] as String, jsonDecode(raw)[1] as String),
++      ];
++
++  bool contains(String title) => items.any((item) => item.$1 == title);
++
++  /// Puts the entry first, replacing one with the same title.
++  Future<void> add(String title, String subtitle) => _save([
++        (title, subtitle),
++        ...items.where((item) => item.$1 != title),
++      ]);
++
++  Future<void> remove(String title) =>
++      _save(items.where((item) => item.$1 != title).toList());
++
++  Future<void> _save(List<(String, String)> list) =>
++      Prefs().prefs.setStringList(_key, [
++        for (final item in list.take(500)) jsonEncode([item.$1, item.$2]),
++      ]);
++}
++
++const savedWords = SavedList('savedWords');
++const wantToRead = SavedList('wantToRead');
 diff --git a/lib/service/open_library.dart b/lib/service/open_library.dart
 new file mode 100644
 index 0000000..c6226ce
@@ -1538,10 +2407,11 @@ index 89fb1bf..b7eb831 100644
  
 diff --git a/lib/widgets/book_detail/discover_sheets.dart b/lib/widgets/book_detail/discover_sheets.dart
 new file mode 100644
-index 0000000..8c81d87
+index 0000000..29fa192
 --- /dev/null
 +++ b/lib/widgets/book_detail/discover_sheets.dart
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,217 @@
++import 'package:anx_reader/service/my_lists.dart';
 +import 'package:anx_reader/dao/book.dart';
 +import 'package:anx_reader/models/book.dart';
 +import 'package:anx_reader/service/open_library.dart';
@@ -1741,7 +2611,18 @@ index 0000000..8c81d87
 +                  ],
 +                ),
 +              ),
-+              const Icon(Icons.open_in_new, size: 18),
++              IconButton(
++                tooltip: 'Want to read',
++                icon: Icon(wantToRead.contains(book.title)
++                    ? Icons.bookmark
++                    : Icons.bookmark_border),
++                onPressed: () async {
++                  wantToRead.contains(book.title)
++                      ? await wantToRead.remove(book.title)
++                      : await wantToRead.add(book.title, book.author);
++                  if (mounted) setState(() {});
++                },
++              ),
 +            ],
 +          ),
 +        ),
@@ -1812,10 +2693,10 @@ index d5decd8..00605e0 100644
        onLongPress: () {
 diff --git a/lib/widgets/bookshelf/book_panel.dart b/lib/widgets/bookshelf/book_panel.dart
 new file mode 100644
-index 0000000..a0bcfea
+index 0000000..bb2eb35
 --- /dev/null
 +++ b/lib/widgets/bookshelf/book_panel.dart
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,128 @@
 +import 'package:anx_reader/config/shared_preference_provider.dart';
 +import 'package:anx_reader/models/book.dart';
 +import 'package:anx_reader/page/book_detail.dart';
@@ -1876,7 +2757,7 @@ index 0000000..a0bcfea
 +          },
 +          child: LayoutBuilder(
 +            builder: (_, constraints) {
-+              final wide = constraints.maxWidth >= 640;
++              final wide = constraints.maxWidth >= 720;
 +              return Flex(
 +                direction: wide ? Axis.horizontal : Axis.vertical,
 +                crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1893,8 +2774,9 @@ index 0000000..a0bcfea
 +                  ),
 +                  if (selected != null)
 +                    SizedBox(
-+                      width: wide ? 300 : null,
-+                      child: _panel(context, selected, wide, open),
++                      width: wide ? 360 : null,
++                      height: wide ? null : constraints.maxHeight * 0.65,
++                      child: _panel(context, selected, wide),
 +                    ),
 +                ],
 +              );
@@ -1929,89 +2811,19 @@ index 0000000..a0bcfea
 +        ),
 +      );
 +
-+  Widget _panel(
-+    BuildContext context,
-+    Book book,
-+    bool wide,
-+    void Function(Book) open,
-+  ) {
-+    // Tapping the cover, here or in the grid, opens the book.
-+    final cover = GestureDetector(
-+      onTap: () => open(book),
-+      child: SizedBox(
-+        width: wide ? 160 : 80,
-+        height: wide ? 240 : 120,
-+        child: BookCover(book: book),
-+      ),
-+    );
-+    final info = Column(
-+      mainAxisSize: MainAxisSize.min,
-+      crossAxisAlignment: CrossAxisAlignment.start,
-+      children: [
-+        Text(
-+          book.title,
-+          maxLines: 2,
-+          overflow: TextOverflow.ellipsis,
-+          style: Theme.of(context).textTheme.titleMedium,
++  Widget _panel(BuildContext context, Book book, bool wide) => Card(
++        clipBehavior: Clip.antiAlias,
++        // The bottom margin keeps the panel above the floating navigation bar.
++        margin: wide
++            ? const EdgeInsets.fromLTRB(0, 0, 12, 12)
++            : EdgeInsets.fromLTRB(
++                8, 4, 8, MediaQuery.paddingOf(context).bottom + 76),
++        child: BookDetail(
++          key: ValueKey(book.id),
++          book: book,
++          onClose: () => selectedBookId.value = null,
 +        ),
-+        Text(book.author, maxLines: 1, overflow: TextOverflow.ellipsis),
-+        const SizedBox(height: 8),
-+        LinearProgressIndicator(value: book.readingPercentage.clamp(0.0, 1.0)),
-+        const SizedBox(height: 4),
-+        Text('${_percent(book)} read'),
-+        Wrap(
-+          spacing: 8,
-+          children: [
-+            FilledButton(
-+              onPressed: () => open(book),
-+              child: Text(book.readingPercentage > 0 ? 'Continue' : 'Read'),
-+            ),
-+            TextButton(
-+              onPressed: () => Navigator.of(context).push(
-+                MaterialPageRoute(builder: (_) => BookDetail(book: book)),
-+              ),
-+              child: const Text('Details'),
-+            ),
-+          ],
-+        ),
-+      ],
-+    );
-+    final close = IconButton(
-+      icon: const Icon(Icons.close),
-+      onPressed: () => selectedBookId.value = null,
-+    );
-+
-+    return Card(
-+      // The bottom margin keeps the panel above the floating navigation bar.
-+      margin: wide
-+          ? const EdgeInsets.fromLTRB(0, 0, 12, 12)
-+          : EdgeInsets.fromLTRB(
-+              12, 4, 12, MediaQuery.paddingOf(context).bottom + 80),
-+      child: Padding(
-+        padding: const EdgeInsets.all(12),
-+        child: wide
-+            ? SingleChildScrollView(
-+                child: Column(
-+                  children: [
-+                    Align(alignment: Alignment.centerRight, child: close),
-+                    cover,
-+                    const SizedBox(height: 12),
-+                    info,
-+                  ],
-+                ),
-+              )
-+            : Row(
-+                crossAxisAlignment: CrossAxisAlignment.start,
-+                children: [
-+                  cover,
-+                  const SizedBox(width: 12),
-+                  Expanded(child: info),
-+                  close,
-+                ],
-+              ),
-+      ),
-+    );
-+  }
++      );
 +}
 diff --git a/lib/widgets/context_menu/context_menu.dart b/lib/widgets/context_menu/context_menu.dart
 index b155d50..91df4dc 100644
@@ -2173,17 +2985,18 @@ index 7556117..d3b760a 100644
            IconAndText(
              compact: true,
 diff --git a/lib/widgets/context_menu/search_menu.dart b/lib/widgets/context_menu/search_menu.dart
-index 9284bf6..1d2643a 100644
+index 9284bf6..4f84d93 100644
 --- a/lib/widgets/context_menu/search_menu.dart
 +++ b/lib/widgets/context_menu/search_menu.dart
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
++import 'package:anx_reader/service/my_lists.dart';
  import 'package:anx_reader/config/shared_preference_provider.dart';
  import 'package:anx_reader/l10n/generated/L10n.dart';
 +import 'package:anx_reader/service/dictionary.dart';
  import 'package:flutter/foundation.dart';
  import 'package:flutter/gestures.dart';
  import 'package:flutter/material.dart';
-@@ -24,6 +25,11 @@ class SearchMenu extends StatefulWidget {
+@@ -24,6 +26,11 @@ class SearchMenu extends StatefulWidget {
  class _SearchMenuState extends State<SearchMenu> {
    late final String _url;
    InAppWebViewController? _webViewController;
@@ -2191,14 +3004,23 @@ index 9284bf6..1d2643a 100644
 +  late final String? _word = dictionaryWord(widget.query);
 +  late bool _showWeb = _word == null;
 +  late Future<List<Definition>> _definitions =
-+      _word == null ? Future.value(const []) : lookUpWord(_word!);
++      _word == null ? Future.value(const []) : _lookUp();
  
    @override
    void initState() {
-@@ -32,6 +38,39 @@ class _SearchMenuState extends State<SearchMenu> {
+@@ -32,6 +39,48 @@ class _SearchMenuState extends State<SearchMenu> {
      _url = engine.buildUrl(widget.query);
    }
  
++  // Words that have a meaning are kept for review under "My reading".
++  Future<List<Definition>> _lookUp() async {
++    final entries = await lookUpWord(_word!);
++    if (entries.isNotEmpty && entries.first.meanings.isNotEmpty) {
++      await savedWords.add(_word!, entries.first.meanings.first);
++    }
++    return entries;
++  }
++
 +  Widget _meaning() => FutureBuilder<List<Definition>>(
 +        future: _definitions,
 +        builder: (context, snapshot) {
@@ -2235,7 +3057,7 @@ index 9284bf6..1d2643a 100644
    @override
    Widget build(BuildContext context) {
      return Expanded(
-@@ -60,20 +99,30 @@ class _SearchMenuState extends State<SearchMenu> {
+@@ -60,20 +109,32 @@ class _SearchMenuState extends State<SearchMenu> {
                        maxLines: 1,
                      ),
                    ),
@@ -2257,7 +3079,9 @@ index 9284bf6..1d2643a 100644
 +                          urlRequest: URLRequest(url: WebUri(_url)),
 +                        );
 +                      } else {
-+                        setState(() => _definitions = lookUpWord(_word!));
++                        setState(() {
++                          _definitions = _lookUp();
++                        });
 +                      }
                      },
                    ),
