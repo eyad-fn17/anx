@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/library/library_meta.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/dao/book.dart';
 import 'package:anx_reader/dao/tag.dart';
@@ -35,22 +36,20 @@ class BookList extends _$BookList {
     return groupedBooks;
   }
 
-  int getChineseCompareResult(String a, String b) {
-    String pinyina = '';
-    String pinyinb = '';
-    try {
-      pinyina = PinyinHelper.getPinyin(a, format: PinyinFormat.WITHOUT_TONE);
-    } catch (e) {
-      pinyina = a;
-    }
-    try {
-      pinyinb = PinyinHelper.getPinyin(b, format: PinyinFormat.WITHOUT_TONE);
-    } catch (e) {
-      pinyinb = b;
-    }
+  // Sorting compares each title many times, so convert each one only once.
+  static final _pinyinCache = <String, String>{};
 
-    return pinyina.compareTo(pinyinb);
-  }
+  String _toPinyin(String text) => _pinyinCache.putIfAbsent(text, () {
+        try {
+          return PinyinHelper.getPinyin(text,
+              format: PinyinFormat.WITHOUT_TONE);
+        } catch (e) {
+          return text;
+        }
+      });
+
+  int getChineseCompareResult(String a, String b) =>
+      _toPinyin(a).compareTo(_toPinyin(b));
 
   List<Book> sortBooks(List<Book> books) {
     books.sort((a, b) {
@@ -99,7 +98,14 @@ class BookList extends _$BookList {
     final status = ref.watch(readingStatusFilterNotifierProvider);
     final selectedTags = ref.watch(tagSelectionProvider);
 
-    final books = await bookDao.selectNotDeleteBooks();
+    final all = await bookDao.selectNotDeleteBooks();
+    final meta = LibraryMeta.all();
+    final ids = {for (final b in all) b.id};
+    // Hidden books and extra editions stay off the shelf.
+    final books = all.where((b) {
+      final m = meta['${b.id}'] as Map?;
+      return m?['hidden'] != true && !ids.contains(m?['editionOf']);
+    }).toList();
     final filteredByQuery = query == null || query.isEmpty
         ? books
         : books
@@ -132,12 +138,19 @@ class BookList extends _$BookList {
       }
     }
 
-    final sortedBooks = sortBooks(filteredByTags);
+    bool pinned(Book b) => (meta['${b.id}'] as Map?)?['pinned'] == true;
+    final ordered = sortBooks(filteredByTags.toList());
+    final sortedBooks = [
+      ...ordered.where(pinned),
+      ...ordered.where((b) => !pinned(b)),
+    ];
     return groupBooks(sortedBooks);
   }
 
   @override
   Future<List<List<Book>>> build() async {
+    // Keep the list in memory so returning to the shelf shows no spinner.
+    ref.keepAlive();
     return _buildWithFilters();
   }
 

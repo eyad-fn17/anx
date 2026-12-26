@@ -15,15 +15,15 @@ class SearchEngine {
 
   static const List<SearchEngine> builtinEngines = [
     SearchEngine(
-      id: 'bing',
-      name: 'Bing',
-      urlTemplate: 'https://www.bing.com/search?q={query}',
-      isBuiltin: true,
-    ),
-    SearchEngine(
       id: 'google',
       name: 'Google',
       urlTemplate: 'https://www.google.com/search?q={query}',
+      isBuiltin: true,
+    ),
+    SearchEngine(
+      id: 'bing',
+      name: 'Bing',
+      urlTemplate: 'https://www.bing.com/search?q={query}',
       isBuiltin: true,
     ),
     SearchEngine(

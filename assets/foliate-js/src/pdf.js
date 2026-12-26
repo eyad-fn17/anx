@@ -608,14 +608,24 @@ export const makePDF = async file => {
     const resolvePage = createPageResolver(pdf)
     book.toc = await makeTOC(await pdf.getOutline(), resolvePage)
 
+    // cache the promise, so a page is never rendered twice at once
     const cache = new Map()
+    const loadPage = i => {
+        let url = cache.get(i)
+        if (!url) {
+            url = pdf.getPage(i + 1).then(page => renderPage(page))
+            cache.set(i, url)
+            url.catch(() => cache.delete(i))
+        }
+        return url
+    }
     book.sections = Array.from({ length: pdf.numPages }).map((_, i) => ({
         id: i,
         load: async () => {
-            const cached = cache.get(i)
-            if (cached) return cached
-            const url = await renderPage(await pdf.getPage(i + 1))
-            cache.set(i, url)
+            const url = await loadPage(i)
+            // render the next page ahead of the page turn
+            if (i + 1 < pdf.numPages)
+                setTimeout(() => loadPage(i + 1).catch(() => {}), 0)
             return url
         },
         size: 1000,

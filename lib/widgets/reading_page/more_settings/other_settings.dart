@@ -1,3 +1,5 @@
+import 'package:anx_reader/widgets/reading_page/reader_ambient.dart';
+import 'package:anx_reader/utils/env_var.dart';
 import 'package:anx_reader/utils/platform_utils.dart';
 
 import 'package:anx_reader/config/shared_preference_provider.dart';
@@ -380,8 +382,29 @@ class _OtherSettingsState extends State<OtherSettings> {
           autoAdjustReadingTheme(),
           autoTranslateSelection(),
           autoMarkSelection(),
-          autoSummaryPreviousContent(),
+          if (EnvVar.enableAIFeature) autoSummaryPreviousContent(),
+          StatefulBuilder(
+            builder: (context, setState) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Hands-free page turning'),
+              trailing: DropdownButton<int>(
+                value: Prefs().prefs.getInt('autoTurnSeconds') ?? 0,
+                items: [
+                  for (final seconds in const [0, 15, 30, 45, 60, 90])
+                    DropdownMenuItem(
+                      value: seconds,
+                      child: Text(seconds == 0 ? 'Off' : '${seconds}s'),
+                    ),
+                ],
+                onChanged: (value) async {
+                  await Prefs().prefs.setInt('autoTurnSeconds', value ?? 0);
+                  setState(() {});
+                },
+              ),
+            ),
+          ),
           screenTimeout(),
+          const AmbientSettings(),
           pageTurningControl(),
         ],
       ),

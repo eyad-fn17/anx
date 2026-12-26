@@ -1,7 +1,6 @@
 enum SearchDisplayMode {
   popup('popup'),
-  fullScreen('fullScreen'),
-  external('external');
+  fullScreen('fullScreen');
 
   const SearchDisplayMode(this.code);
 

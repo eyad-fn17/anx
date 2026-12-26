@@ -196,6 +196,7 @@ class _SyncSettingState extends ConsumerState<SyncSetting> {
 
       if (filePath != null) {
         AnxLog.info('exportData: Saved to: $filePath');
+        Prefs().prefs.setString('lastBackup', DateTime.now().toIso8601String());
         AnxToast.show(L10n.of(navigatorKey.currentContext!).exportTo(filePath));
       } else {
         AnxLog.info('exportData: Cancelled');
@@ -247,6 +248,35 @@ class _SyncSettingState extends ConsumerState<SyncSetting> {
     } finally {
       SmartDialog.dismiss();
     }
+  }
+}
+
+/// Saves a full backup to Downloads about once a week, without asking.
+Future<void> autoBackupIfDue() async {
+  if (!Platform.isAndroid) return;
+  final last = Prefs().prefs.getString('lastBackup');
+  if (last != null &&
+      DateTime.now().difference(DateTime.parse(last)).inDays < 7) {
+    return;
+  }
+  try {
+    final prefsFile = await _createPrefsBackupFile();
+    final zipPath = await compute(createZipFile, {
+      'token': RootIsolateToken.instance!,
+      'prefsBackupFilePath': prefsFile.path,
+    });
+    final date = DateTime.now().toIso8601String().substring(0, 10);
+    final saved = await const MethodChannel('anx/backup').invokeMethod<bool>(
+      'saveToDownloads',
+      {'path': zipPath, 'name': 'AnxReader-AutoBackup-$date.zip'},
+    );
+    if (saved == true) {
+      await Prefs().prefs.setString(
+          'lastBackup', DateTime.now().toIso8601String());
+    }
+    await File(zipPath).delete();
+  } catch (e) {
+    AnxLog.info('autoBackup failed: $e');
   }
 }
 

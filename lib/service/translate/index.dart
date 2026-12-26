@@ -51,6 +51,10 @@ enum TranslateService {
 }
 
 TranslateService getTranslateService(String name) {
+  // A previously chosen AI translator falls back when AI is turned off.
+  if (name == 'ai' && !EnvVar.enableAIFeature) {
+    return TranslateService.microsoftApi;
+  }
   if (name == 'microsoft') {
     return TranslateService.microsoftApi;
   }

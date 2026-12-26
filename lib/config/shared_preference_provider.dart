@@ -127,6 +127,8 @@ class Prefs extends ChangeNotifier {
       prefsBackupVersionKey: prefsBackupSchemaVersion,
     };
     for (final String key in prefs.getKeys()) {
+      // Secrets stay out of backup files.
+      if (key == 'hardcoverToken') continue;
       final Object? value = prefs.get(key);
       final Map<String, Object?>? encoded = encodePrefsBackupEntry(value);
       if (encoded != null) {
@@ -1783,6 +1785,20 @@ class Prefs extends ChangeNotifier {
   static const String _searchEnginesKey = 'searchEngines';
   static const String _selectedSearchEngineIdKey = 'selectedSearchEngineId';
 
+  String get bookWebsite => prefs.getString('bookWebsite') ?? '';
+
+  List<String> get bookWebsites =>
+      prefs.getStringList('bookWebsites') ??
+      [if (bookWebsite.isNotEmpty) bookWebsite];
+
+  set bookWebsites(List<String> urls) {
+    prefs.setStringList('bookWebsites', urls);
+  }
+
+  set bookWebsite(String url) {
+    prefs.setString('bookWebsite', url);
+  }
+
   SearchDisplayMode get searchDisplayMode {
     return SearchDisplayMode.fromCode(
         prefs.getString('searchDisplayMode') ?? 'popup');
@@ -1794,7 +1810,7 @@ class Prefs extends ChangeNotifier {
   }
 
   String get selectedSearchEngineId {
-    return prefs.getString(_selectedSearchEngineIdKey) ?? 'bing';
+    return prefs.getString(_selectedSearchEngineIdKey) ?? 'google';
   }
 
   set selectedSearchEngineId(String id) {

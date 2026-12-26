@@ -1,5 +1,8 @@
+import 'package:anx_reader/widgets/bookshelf/edition_picker.dart';
+import 'package:anx_reader/widgets/bookshelf/epub_repair_dialog.dart';
 import 'dart:io';
 
+import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/dao/book.dart';
 import 'package:anx_reader/dao/theme.dart';
 import 'package:anx_reader/enums/sync_direction.dart';
@@ -413,6 +416,17 @@ Future<void> importBook(File file, WidgetRef ref) async {
     file = tempFile;
   }
 
+  if (file.path.toLowerCase().endsWith('.epub')) {
+    try {
+      if (await offerEpubRepair(file)) {
+        md5 = await MD5Service.calculateFileMd5(file.path);
+      }
+    } catch (e) {
+      // A failed check must never block the import.
+      AnxLog.info('EPUB check failed: $e');
+    }
+  }
+
   await getBookMetadata(file, md5: md5, ref: ref);
   ref.read(bookListProvider.notifier).refresh();
 }
@@ -424,6 +438,13 @@ Future<void> pushToReadingPage(
   String? cfi,
   String? heroTag,
 }) async {
+  if (cfi == null && !book.isDeleted) {
+    final picked = await pickEdition(context, book);
+    if (picked == null || !context.mounted) return;
+    if (picked.id != book.id) heroTag = null;
+    book = picked;
+  }
+
   if (book.isDeleted) {
     AnxToast.show(L10n.of(context).bookDeleted);
     return;
@@ -450,6 +471,10 @@ Future<void> pushToReadingPage(
       return;
     }
   }
+  // For "Continue reading" in the library.
+  await Prefs().prefs.setInt('lastReadBook', book.id);
+  // Shown by the Android home screen widget.
+  await Prefs().prefs.setString('lastReadTitle', book.title);
   ref.read(aiChatProvider.notifier).clear();
   final initialThemes = await themeDao.selectThemes();
   ref.read(currentReadingProvider.notifier).start(

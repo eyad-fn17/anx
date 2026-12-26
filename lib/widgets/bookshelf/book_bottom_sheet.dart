@@ -1,3 +1,5 @@
+import 'package:anx_reader/page/metadata_editor_page.dart';
+import 'package:anx_reader/service/library/library_meta.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -31,14 +33,16 @@ class BookBottomSheet extends ConsumerWidget {
   const BookBottomSheet({
     super.key,
     required this.book,
+    required this.onDeleted,
   });
+
+  final VoidCallback onDeleted;
 
   final Book book;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     Future<void> handleDelete(BuildContext context) async {
-      Navigator.pop(context);
       await bookDao.updateBook(Book(
         id: book.id,
         title: book.title,
@@ -57,16 +61,7 @@ class BookBottomSheet extends ConsumerWidget {
       ref.read(bookListProvider.notifier).refresh();
       File(book.fileFullPath).delete();
       File(book.coverFullPath).delete();
-    }
-
-    void handleDetail(BuildContext context) {
-      Navigator.pop(context);
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => BookDetail(book: book),
-        ),
-      );
+      onDeleted();
     }
 
     void handleUpload(BuildContext context) {
@@ -235,7 +230,17 @@ class BookBottomSheet extends ConsumerWidget {
         String? newMd5 = await MD5Service.calculateFileMd5(newDestPath);
 
         // Update DB
+        // Saved positions do not carry over between formats, so fall back
+        // to the same percentage of the new file.
+        final otherFormat =
+            p.extension(book.filePath).toLowerCase() != extension.toLowerCase();
+        if (otherFormat && book.readingPercentage > 0) {
+          await LibraryMeta.setBook(
+              book.id, {'restorePct': book.readingPercentage});
+        }
+
         await bookDao.updateBook(book.copyWith(
+          lastReadPosition: otherFormat ? '' : null,
           filePath: newRelativePath,
           md5: newMd5,
           updateTime: DateTime.now(),
@@ -257,7 +262,6 @@ class BookBottomSheet extends ConsumerWidget {
         }
 
         ref.read(bookListProvider.notifier).refresh();
-        if (context.mounted) Navigator.pop(context);
 
         if (Prefs().webdavStatus) {
           ref.read(syncProvider.notifier).syncData(SyncDirection.upload, ref);
@@ -268,82 +272,60 @@ class BookBottomSheet extends ConsumerWidget {
       }
     }
 
-    final actions = [
-      {
-        "icon": EvaIcons.share,
-        "text": L10n.of(context).shareFile,
-        "onTap": () => handleShare()
-      },
-      {
-        "icon": EvaIcons.refresh,
-        "text": L10n.of(context).bookBottomSheetReplaceFile,
-        "onTap": () => handleReplace(context)
-      },
-      {
-        "icon": EvaIcons.cloud_upload,
-        "text": L10n.of(context).bookSyncStatusReleaseSpace,
-        "onTap": () => handleUpload(context)
-      },
-      {
-        "icon": EvaIcons.more_vertical,
-        "text": L10n.of(context).notesPageDetail,
-        "onTap": () => handleDetail(context)
-      },
+    Future<void> confirmDelete() async {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(L10n.of(context).commonDelete),
+          content: Text(book.title),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(L10n.of(context).commonCancel),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(L10n.of(context).commonConfirm),
+            ),
+          ],
+        ),
+      );
+      if (yes == true && context.mounted) await handleDelete(context);
+    }
+
+    final actions = <(IconData, String, VoidCallback)>[
+      (
+        EvaIcons.edit_2,
+        'Edit details',
+        () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => MetadataEditorPage(book: book)))
+      ),
+      (EvaIcons.share, L10n.of(context).shareFile, () => handleShare()),
+      (
+        EvaIcons.refresh,
+        L10n.of(context).bookBottomSheetReplaceFile,
+        () => handleReplace(context)
+      ),
+      (
+        EvaIcons.cloud_upload,
+        L10n.of(context).bookSyncStatusReleaseSpace,
+        () => handleUpload(context)
+      ),
+      (EvaIcons.trash, L10n.of(context).commonDelete, () => confirmDelete()),
     ];
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      height: 100,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          BookCover(book: book, width: 40),
-          const SizedBox(width: 10),
-          Expanded(
-            child: SingleChildScrollView(
-              child: Text(book.title,
-                  style: Theme.of(context).textTheme.titleMedium),
+    return PopupMenuButton<void>(
+      icon: const Icon(EvaIcons.more_vertical),
+      tooltip: L10n.of(context).more,
+      itemBuilder: (_) => [
+        for (final (icon, text, action) in actions)
+          PopupMenuItem<void>(
+            onTap: action,
+            child: Row(
+              children: [Icon(icon), const SizedBox(width: 8), Text(text)],
             ),
           ),
-          DeleteConfirm(
-            delete: () {
-              handleDelete(context);
-            },
-            deleteIcon: IconAndText(
-              icon: const Icon(EvaIcons.trash),
-              text: L10n.of(context).commonDelete,
-            ),
-            confirmIcon: IconAndText(
-              icon: const Icon(
-                EvaIcons.checkmark_circle_2,
-                color: Colors.red,
-              ),
-              text: L10n.of(context).commonConfirm,
-            ),
-          ),
-          PopupMenuButton(
-              itemBuilder: (context) {
-                return actions.map((action) {
-                  return PopupMenuItem(
-                      onTap: () {
-                        (action["onTap"] as Function())();
-                      },
-                      child: Row(
-                        children: [
-                          Icon(action["icon"] as IconData),
-                          const SizedBox(width: 8),
-                          Text(action["text"] as String),
-                        ],
-                      ));
-                }).toList();
-              },
-              child: IconAndText(
-                icon: const Icon(EvaIcons.more_vertical),
-                text: L10n.of(context).more,
-              ))
-        ],
-      ),
+      ],
     );
   }
 }

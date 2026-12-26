@@ -1,3 +1,4 @@
+import { setGestures } from './gestures.js'
 console.log('book.js')
 console.log('AnxUA', navigator.userAgent)
 
@@ -402,6 +403,17 @@ const getAutoPageLocationKey = (lastLocation, index) => {
   return `index:${index}|cfi:${cfi}|loc:${current}|chapter:${chapter}`;
 };
 
+// Images in a line of text (footnote marks etc.) must not reset the font size.
+const markInlineImages = doc => {
+  const inline = /^(a|abbr|b|cite|code|em|font|i|small|span|strong|sub|sup|u)$/i
+  for (const img of doc.querySelectorAll('img')) {
+    const block = img.closest('p, div')
+    const hasText = block && Array.from(block.childNodes).some(node =>
+      (node.nodeType === 3 || inline.test(node.nodeName)) && node.textContent.trim())
+    if (hasText) img.classList.add('has-text-siblings')
+  }
+}
+
 const setSelectionHandler = (view, doc, index) => {
   let hasActiveSelection = false;
   let lastPointerUpRange = null;
@@ -625,7 +637,7 @@ const setSelectionHandler = (view, doc, index) => {
           expandAndroidCjkSelection(doc);
           if (shouldSkipPointerUp()) return;
           handleSelection(view, doc, index);
-        }, 600);
+        }, 250);
         return;
       }
 
@@ -1110,14 +1122,14 @@ const getCSS = ({ fontSize,
 
 
     /*  Paragraphs containing only an image — don't change */
-    p:has(> img:only-child),
-    p:has(> span:only-child > img:only-child),
+    p:has(> img:only-child:not(.has-text-siblings)),
+    p:has(> span:only-child > img:only-child:not(.has-text-siblings)),
     p:has(> img:not(.has-text-siblings)),
-    p:has(> a:first-child + img:last-child),
-    div:has(> img:only-child),
-    div:has(> span:only-child > img:only-child),
+    p:has(> a:first-child + img:last-child:not(.has-text-siblings)),
+    div:has(> img:only-child:not(.has-text-siblings)),
+    div:has(> span:only-child > img:only-child:not(.has-text-siblings)),
     div:has(> img:not(.has-text-siblings)),
-    div:has(> a:first-child + img:last-child)  {
+    div:has(> a:first-child + img:last-child:not(.has-text-siblings))  {
         text-indent: initial !important;
         font-size: initial !important;
         height: initial !important;
@@ -1312,6 +1324,8 @@ const replaceFootnote = (view) => {
   view.addEventListener('load', (e) => {
     const { doc, index } = e.detail
     globalThis.footnoteSelection = () => handleSelection(view, doc, index)
+    markInlineImages(doc)
+    setGestures(doc, callFlutter)
     setSelectionHandler(view, doc, index)
     // convertChineseHandler(convertChineseMode, doc)
     readingFeaturesDocHandler(doc)
@@ -1611,6 +1625,8 @@ class Reader {
   #onLoad({ detail: { doc, index } }) {
     this.#doc = doc
     this.#index = index
+    markInlineImages(doc)
+    setGestures(doc, callFlutter)
     setSelectionHandler(this.view, doc, index)
 
     // if (!this.#originalContent) {
@@ -1644,6 +1660,7 @@ class Reader {
       pageItem,
       location,
       chapterLocation,
+      range: detail.range,
       bookmark: this.#bookmarkInfo,
     })
   }
@@ -2040,6 +2057,60 @@ const refreshLayout = () => {
 }
 
 
+// Text of the chapter on one side of the current position.
+const chapterText = (range, after) => {
+  if (!range) return ''
+  const part = range.cloneRange()
+  part.selectNodeContents(range.startContainer.ownerDocument.body)
+  if (after) part.setStart(range.startContainer, range.startOffset)
+  else part.setEnd(range.startContainer, range.startOffset)
+  return part.toString().replace(/\s+/g, ' ').trim()
+}
+
+// Chinese, Japanese and Korean characters count as 0.6 of a word each.
+const wordCount = text => {
+  const cjk = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
+  const characters = text.match(cjk)?.length ?? 0
+  const words = text.replace(cjk, ' ').split(/\s+/).filter(Boolean).length
+  return words + Math.round(characters * 0.6)
+}
+
+// Hands-free reading in scrolled mode: one screen every `seconds`. The app
+// calls this each second while reading; without that it stops by itself.
+const handsFree = { seconds: 0, at: 0, running: false, carry: 0 }
+window.autoScroll = seconds => {
+  handsFree.seconds = seconds
+  handsFree.at = performance.now()
+  if (handsFree.running || !seconds) return
+  handsFree.running = true
+  let last = performance.now()
+  const step = now => {
+    const renderer = reader.view.renderer
+    if (!renderer.scrolled || !handsFree.seconds || now - handsFree.at > 2000) {
+      handsFree.running = false
+      return
+    }
+    handsFree.carry += renderer.size / handsFree.seconds * Math.max(0, now - last) / 1000
+    last = now
+    const pixels = Math.floor(handsFree.carry)
+    if (pixels) {
+      handsFree.carry -= pixels
+      if (renderer.viewSize - renderer.end > 2) renderer.scrollBy(pixels, pixels)
+      else {
+        // end of the chapter: move on, the next call resumes
+        handsFree.running = false
+        reader.view.next()
+        return
+      }
+    }
+    requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
+}
+
+window.textBefore = () =>
+  chapterText(reader.view.lastLocation?.range, false).slice(-400)
+
 const onRelocated = (currentInfo) => {
   const chapterTitle = currentInfo.tocItem?.label
   const chapterHref = currentInfo.tocItem?.href
@@ -2055,6 +2126,7 @@ const onRelocated = (currentInfo) => {
     chapterHref,
     chapterTotalPages,
     chapterCurrentPage,
+    chapterWordsLeft: wordCount(chapterText(currentInfo.range, true)),
     bookTotalPages,
     bookCurrentPage,
     cfi,
@@ -2249,6 +2321,10 @@ window.ttsPrev = () => {
 window.ttsPrepare = () => reader.view.tts.prepare()
 
 window.clearSearch = () => reader.view.clearSearch()
+
+window.readText = cfi => reader.view.readText(cfi)
+
+window.findEarlier = (name, cfi) => reader.view.findEarlier(name, cfi)
 
 window.search = async (text, opts) => {
   opts == null && (opts = {

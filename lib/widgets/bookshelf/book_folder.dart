@@ -92,7 +92,7 @@ class _BookFolderState extends ConsumerState<BookFolder> {
       onLeave: (data) => onLeaveBook(data),
       builder: (context, candidateData, rejectedData) {
         return scaleTransition(
-          BookItem(book: widget.books[0]),
+          BookItem(book: widget.books[0], inShelf: true),
         );
       },
     );

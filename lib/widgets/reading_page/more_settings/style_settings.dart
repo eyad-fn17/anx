@@ -36,12 +36,25 @@ class StyleSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // -/+ buttons for exact adjustments, which are fiddly with a slider alone.
+    Widget stepButton(IconData icon, int direction) {
+      final next = (value + direction * (max - min) / divisions)
+          .clamp(min, max)
+          .toDouble();
+      return IconButton(
+        visualDensity: VisualDensity.compact,
+        icon: Icon(icon, size: 18),
+        onPressed: enabled && next != value ? () => onChanged(next) : null,
+      );
+    }
+
     return Row(
       children: [
         IconAndText(
           icon: Icon(icon),
           text: label,
         ),
+        stepButton(Icons.remove, -1),
         Expanded(
           child: Slider(
             padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -53,6 +66,7 @@ class StyleSlider extends StatelessWidget {
             label: labelFormatter(value),
           ),
         ),
+        stepButton(Icons.add, 1),
       ],
     );
   }

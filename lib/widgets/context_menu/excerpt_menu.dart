@@ -1,3 +1,5 @@
+import 'package:anx_reader/widgets/context_menu/earlier_mentions.dart';
+import 'package:anx_reader/service/dictionary.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/constants/note_annotations.dart';
 import 'package:anx_reader/dao/book_note.dart';
@@ -415,6 +417,12 @@ class ExcerptMenuState extends State<ExcerptMenu> {
               final engine = Prefs().selectedSearchEngine;
               final query = widget.annoContent;
 
+              // Word meanings are always shown in the popup.
+              if (dictionaryWord(query) != null) {
+                widget.toggleSearchMenu(show: true, query: query);
+                return;
+              }
+
               switch (displayMode) {
                 case SearchDisplayMode.popup:
                   widget.toggleSearchMenu(show: true, query: query);
@@ -426,18 +434,22 @@ class ExcerptMenuState extends State<ExcerptMenu> {
                     mode: LaunchMode.inAppWebView,
                   );
                   break;
-                case SearchDisplayMode.external:
-                  widget.onClose();
-                  launchUrl(
-                    Uri.parse(engine.buildUrl(query)),
-                    mode: LaunchMode.externalApplication,
-                  );
-                  break;
               }
             },
             icon: const Icon(EvaIcons.globe),
             text: L10n.of(context).contextMenuSearch,
           ),
+          if (!widget.footnote && mentionName(widget.annoContent) != null)
+            IconAndText(
+              compact: true,
+              onTap: () {
+                final name = mentionName(widget.annoContent)!;
+                widget.onClose();
+                showEarlierMentions(name, widget.annoCfi);
+              },
+              icon: const Icon(Icons.person_search),
+              text: 'Who?',
+            ),
           // toggle translation menu
           IconAndText(
             compact: true,

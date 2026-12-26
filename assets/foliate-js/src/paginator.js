@@ -9,6 +9,8 @@ const lerp = (min, max, x) => x * (max - min) + min
 const easeOutSine = x => Math.sin((x * Math.PI) / 2)
 // const easeOutSine = x => 1 - (1 - x) * (1 - x);
 const animate = (a, b, duration, ease, render) => new Promise(resolve => {
+  // Set by the app: animation speed, 0 for reduced motion.
+  duration = duration * (globalThis.anxMotion ?? 1) || 1
   let start
   let done = false
   const finish = () => {
@@ -1972,11 +1974,21 @@ export class Paginator extends HTMLElement {
     const resolved = await target
     if (this.#canGoToIndex(resolved.index)) return this.#goTo(resolved)
   }
+  // Scrolled mode: repeat one line between screens, so that a line cut off
+  // at the edge can be read in full after turning.
+  #pageStep() {
+    const doc = this.#view?.document
+    const element = doc?.querySelector('p') ?? doc?.body
+    if (!element) return this.size
+    const style = doc.defaultView.getComputedStyle(element)
+    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5 || 0
+    return this.size - Math.min(line, this.size / 4)
+  }
   #scrollPrev(distance) {
     if (!this.#view) return true
     if (this.scrolled) {
       if (this.start > 0) return this.#scrollTo(
-        Math.max(0, this.start - (distance ?? this.size)), null, { animate: true })
+        Math.max(0, this.start - (distance ?? this.#pageStep())), null, { animate: true })
       return true
     }
     if (this.atStart) return
@@ -1988,7 +2000,7 @@ export class Paginator extends HTMLElement {
     if (!this.#view) return true
     if (this.scrolled) {
       if (this.viewSize - this.end > 2) return this.#scrollTo(
-        Math.min(this.viewSize, distance ? this.start + distance : this.end), null, { animate: true })
+        Math.min(this.viewSize, this.start + (distance || this.#pageStep())), null, { animate: true })
       return true
     }
     if (this.atEnd) return

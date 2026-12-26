@@ -108,8 +108,6 @@ class _SearchEnginesSettingState extends State<SearchEnginesSetting> {
         return L10n.of(context).searchDisplayModePopup;
       case SearchDisplayMode.fullScreen:
         return L10n.of(context).searchDisplayModeFullScreen;
-      case SearchDisplayMode.external:
-        return L10n.of(context).searchDisplayModeExternal;
     }
   }
 

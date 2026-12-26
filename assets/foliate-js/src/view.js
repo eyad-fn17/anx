@@ -539,6 +539,79 @@ export class View extends HTMLElement {
       if (subitems.length) yield { index, subitems }
     }
   }
+  // Paragraphs read so far (all ending before `beforeCfi`), for finding names.
+  async readText(beforeCfi) {
+    const { sections } = this.book
+    const { index: current, anchor } = this.resolveCFI(beforeCfi)
+    const blocks = 'p, li, blockquote, div, td'
+    const result = []
+    for (let i = 0; i <= current; i++) {
+      if (!sections[i].createDocument) continue
+      const doc = await sections[i].createDocument()
+      let found = [...doc.querySelectorAll(blocks)]
+        .filter(el => !el.querySelector(blocks))
+      if (!found.length && doc.body) found = [doc.body]
+      const page = i === current ? anchor(doc) : null
+      // Unknown position: leave this chapter out rather than risk a spoiler.
+      if (i === current && !page?.compareBoundaryPoints) break
+      for (const block of found) {
+        if (page) {
+          const end = doc.createRange()
+          end.selectNodeContents(block)
+          end.collapse(false)
+          // 0 is START_TO_START: does this paragraph end after the page starts?
+          if (end.compareBoundaryPoints(0, page) > 0) break
+        }
+        const text = block.textContent.replace(/\s+/g, ' ').trim()
+        if (text) result.push(text)
+      }
+    }
+    return result
+  }
+  // Mentions of a name before `beforeCfi`, so that nothing ahead is spoiled.
+  async findEarlier(query, beforeCfi, limit = 8) {
+    const { searchMatcher } = await import('./search.js')
+    const matcher = searchMatcher(textWalker, { defaultLocale: this.language,
+      matchCase: true, matchDiacritics: true, matchWholeWords: false })
+    // Reject hits inside longer words, except in scripts written without spaces.
+    const spaced = !/[\u3040-\u9fff\uac00-\ud7af]/.test(query)
+    const wholeName = ({ pre, post }) =>
+      !spaced || (!/\p{L}$/u.test(pre) && !/^\p{L}/u.test(post))
+    // The surrounding paragraph, as names are often in their own <i> or <span>.
+    const context = range => {
+      const node = range.startContainer
+      const block = (node.nodeType === 1 ? node : node.parentElement)
+        .closest('p, li, blockquote, div, td, h1, h2, h3, h4, h5, h6, body')
+      const before = range.cloneRange()
+      before.setStart(block, 0)
+      before.setEnd(range.startContainer, range.startOffset)
+      const after = range.cloneRange()
+      after.selectNodeContents(block)
+      after.setStart(range.endContainer, range.endOffset)
+      return { pre: before.toString(), match: range.toString(), post: after.toString() }
+    }
+    const trim = ({ pre, match, post }) => ({ match,
+      pre: pre.replace(/\s+/g, ' ').slice(-90).trimStart(),
+      post: post.replace(/\s+/g, ' ').slice(0, 90).trimEnd() })
+    const { sections } = this.book
+    const current = this.resolveCFI(beforeCfi).index
+    const inSection = async index => {
+      if (!sections[index].createDocument) return []
+      const doc = await sections[index].createDocument()
+      return Array.from(matcher(doc, query))
+        .map(({ range }) => ({ range, excerpt: context(range) }))
+        .filter(({ excerpt }) => wholeName(excerpt))
+        .map(({ range, excerpt }) =>
+          ({ cfi: this.getCFI(index, range), excerpt: trim(excerpt) }))
+        .filter(({ cfi }) => index < current || CFI.compare(cfi, beforeCfi) < 0)
+    }
+    let first = null
+    for (let i = 0; i <= current && !first; i++) first = (await inSection(i))[0] ?? null
+    let recent = []
+    for (let i = current; i >= 0 && recent.length < limit; i--)
+      recent = [...await inSection(i), ...recent]
+    return { first, recent: recent.slice(-limit) }
+  }
   async * search(opts) {
     console.log('search', opts)
     this.clearSearch()

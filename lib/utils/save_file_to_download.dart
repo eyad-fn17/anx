@@ -11,6 +11,9 @@ Future<String?> saveFileToDownload(
     String? sourceFilePath,
     required String fileName,
     String? mimeType}) async {
+  // Book titles often contain characters that are illegal in file names.
+  // On Windows a ':' silently produces an empty file.
+  fileName = fileName.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_');
   String downloadPath = await getDownloadPath();
   String fileSavePath = '$downloadPath/$fileName';
 

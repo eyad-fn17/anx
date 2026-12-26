@@ -31,10 +31,12 @@ String readFileWithEncoding(File file) {
     'utf32': utf32.decode,
   };
 
+  final bytes = file.readAsBytesSync();
+
   for (final entry in decoder.entries) {
     try {
       AnxLog.info('Convert: Reading file with encoding: ${entry.key}');
-      final content = entry.value(file.readAsBytesSync());
+      final content = entry.value(bytes);
       if (!checkGarbled(content)) {
         return content;
       }
@@ -50,6 +52,30 @@ String readFileWithEncoding(File file) {
 
 String _normalizeLineBreaks(String input) {
   return input.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+}
+
+/// Huge chapters make the reader slow to load and lay out, so split them
+/// at line breaks into parts of roughly [maxLength] characters.
+List<Section> _splitLongSection(Section section, {int maxLength = 50000}) {
+  final text = section.content;
+  if (text.length <= maxLength) return [section];
+
+  final parts = <Section>[];
+  var start = 0;
+  while (start < text.length) {
+    var end = text.length;
+    if (text.length - start > maxLength) {
+      final newline = text.indexOf('\n', start + maxLength);
+      if (newline != -1) end = newline;
+    }
+    final title = parts.isEmpty || section.title.isEmpty
+        ? section.title
+        : '${section.title} (${parts.length + 1})';
+    parts.add(
+        Section(title, text.substring(start, end).trim(), section.level));
+    start = end + 1;
+  }
+  return parts;
 }
 
 List<Section> _buildSectionsFromMatches({
@@ -86,7 +112,7 @@ List<Section> _buildSectionsFromMatches({
     sections.add(Section(fallbackTitle, content.trim(), singleLevel));
   }
 
-  return sections;
+  return sections.expand(_splitLongSection).toList();
 }
 
 List<Section> _fallbackChunking(String filename, String content) {

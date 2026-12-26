@@ -1,6 +1,10 @@
+import 'package:anx_reader/page/library_manager_page.dart';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:anx_reader/page/my_reading_page.dart';
+import 'package:anx_reader/widgets/bookshelf/book_panel.dart';
+import 'package:anx_reader/page/book_website_page.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/enums/hint_key.dart';
 import 'package:anx_reader/enums/sort_field.dart';
@@ -18,7 +22,6 @@ import 'package:anx_reader/utils/get_path/get_temp_dir.dart';
 import 'package:anx_reader/utils/color/hash_color.dart';
 import 'package:anx_reader/utils/platform_utils.dart';
 import 'package:anx_reader/utils/log/common.dart';
-import 'package:anx_reader/widgets/bookshelf/book_bottom_sheet.dart';
 import 'package:anx_reader/widgets/bookshelf/book_folder.dart';
 import 'package:anx_reader/widgets/bookshelf/sync_button.dart';
 import 'package:anx_reader/widgets/common/container/filled_container.dart';
@@ -53,6 +56,16 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
   final TextEditingController _editTagController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    selectedBookId.value = null;
+    // Show the cached list at once, then pick up changes quietly.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(bookListProvider.notifier).refresh();
+    });
+  }
+
+  @override
   bool get wantKeepAlive => true;
 
   @override
@@ -72,6 +85,13 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
       await targetFile.delete();
     }
     return File(sourcePath).copy(targetPath);
+  }
+
+  Future<void> _openBookWebsite() async {
+    final file = await Navigator.of(context).push<File>(
+      MaterialPageRoute(builder: (_) => const BookWebsitePage()),
+    );
+    if (file != null && mounted) importBookList([file], context, ref);
   }
 
   Future<void> _importBook() async {
@@ -374,12 +394,8 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
       );
     }
 
-    void handleBottomSheet(BuildContext context, Book book) {
-      showBottomSheet(
-        context: context,
-        builder: (context) => BookBottomSheet(book: book),
-      );
-    }
+    // Holding a book shows its details; dragging it away puts them away.
+    void showPanel(Book book) => selectedBookId.value = book.id;
 
     List<int> lockedIndices = [];
 
@@ -402,7 +418,7 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
                     scrollController: _scrollController,
                     onDragStarted: (index) {
                       if (books[index].length == 1) {
-                        handleBottomSheet(context, books[index].first);
+                        showPanel(books[index].first);
                         // add other books to lockedIndices
                         for (int i = 0; i < books.length; i++) {
                           if (i != index) {
@@ -480,7 +496,8 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
       children: [
         buildFilterBar(),
         Expanded(
-          child: DropTarget(
+          child: BookshelfFrame(
+            child: DropTarget(
             onDragDone: (detail) async {
               List<File> files = [];
               for (var file in detail.files) {
@@ -531,6 +548,7 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
               ],
             ),
           ),
+          ),
         ),
       ],
     );
@@ -572,6 +590,27 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
         IconButton(
           icon: const Icon(Icons.add),
           onPressed: _importBook,
+        ),
+        IconButton(
+          icon: const Icon(Icons.checklist),
+          tooltip: 'Manage library',
+          onPressed: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const LibraryManagerPage()),
+            );
+          },
+        ),
+        IconButton(
+          icon: const Icon(Icons.collections_bookmark_outlined),
+          tooltip: 'My reading',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const MyReadingPage()),
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.language),
+          tooltip: 'Get books from a website',
+          onPressed: _openBookWebsite,
         ),
         IconButton(
             icon: const Icon(Icons.sort),

@@ -1,5 +1,7 @@
+import 'package:anx_reader/service/my_lists.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/l10n/generated/L10n.dart';
+import 'package:anx_reader/service/dictionary.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +26,11 @@ class SearchMenu extends StatefulWidget {
 class _SearchMenuState extends State<SearchMenu> {
   late final String _url;
   InAppWebViewController? _webViewController;
+  // Single words show their meaning first; everything else goes to the web.
+  late final String? _word = dictionaryWord(widget.query);
+  late bool _showWeb = _word == null;
+  late Future<List<Definition>> _definitions =
+      _word == null ? Future.value(const []) : _lookUp();
 
   @override
   void initState() {
@@ -31,6 +38,48 @@ class _SearchMenuState extends State<SearchMenu> {
     final engine = Prefs().selectedSearchEngine;
     _url = engine.buildUrl(widget.query);
   }
+
+  // Words that have a meaning are kept for review under "My reading".
+  Future<List<Definition>> _lookUp() async {
+    final entries = await lookUpWord(_word!);
+    if (entries.isNotEmpty && entries.first.meanings.isNotEmpty) {
+      await savedWords.add(_word!, entries.first.meanings.first);
+    }
+    return entries;
+  }
+
+  Widget _meaning() => FutureBuilder<List<Definition>>(
+        future: _definitions,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return const Center(child: Text('Could not reach the dictionary.'));
+          }
+          if (snapshot.data!.isEmpty) {
+            return const Center(child: Text('No definition found. Try Web.'));
+          }
+          return ListView(
+            children: [
+              Text(_word!, style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              for (final entry in snapshot.data!) ...[
+                Text(entry.partOfSpeech,
+                    style: const TextStyle(fontStyle: FontStyle.italic)),
+                for (var i = 0; i < entry.meanings.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8, top: 4),
+                    child: Text('${i + 1}. ${entry.meanings[i]}'),
+                  ),
+                const SizedBox(height: 8),
+              ],
+              Text('Wiktionary, CC BY-SA',
+                  style: Theme.of(context).textTheme.bodySmall),
+            ],
+          );
+        },
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -60,20 +109,32 @@ class _SearchMenuState extends State<SearchMenu> {
                       maxLines: 1,
                     ),
                   ),
+                  if (_word != null)
+                    TextButton(
+                      onPressed: () => setState(() => _showWeb = !_showWeb),
+                      child: Text(_showWeb ? 'Meaning' : 'Web'),
+                    ),
                   IconButton(
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
                     icon: const Icon(Icons.refresh, size: 18),
                     onPressed: () {
-                      _webViewController?.loadUrl(
-                        urlRequest: URLRequest(url: WebUri(_url)),
-                      );
+                      if (_showWeb) {
+                        _webViewController?.loadUrl(
+                          urlRequest: URLRequest(url: WebUri(_url)),
+                        );
+                      } else {
+                        setState(() {
+                          _definitions = _lookUp();
+                        });
+                      }
                     },
                   ),
                 ],
               ),
               const SizedBox(height: 4),
-              Expanded(
+              if (!_showWeb) Expanded(child: _meaning()),
+              if (_showWeb) Expanded(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(8),
                   child: InAppWebView(

@@ -1,9 +1,10 @@
+import 'package:anx_reader/page/book_detail.dart';
+import 'package:anx_reader/widgets/bookshelf/book_panel.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/enums/book_sync_status.dart';
 import 'package:anx_reader/models/book.dart';
 import 'package:anx_reader/providers/sync_status.dart';
 import 'package:anx_reader/service/book.dart';
-import 'package:anx_reader/widgets/bookshelf/book_bottom_sheet.dart';
 import 'package:anx_reader/widgets/bookshelf/book_cover.dart';
 import 'package:anx_reader/widgets/bookshelf/book_sync_status_icon.dart';
 import 'package:flutter/material.dart';
@@ -13,18 +14,24 @@ class BookItem extends ConsumerWidget {
   const BookItem({
     super.key,
     required this.book,
+    this.inShelf = false,
   });
 
   final Book book;
 
+  /// On the library grid, holding shows the details panel.
+  final bool inShelf;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     Future<void> handleLongPress(BuildContext context) async {
-      showModalBottomSheet(
-          context: context,
-          builder: (BuildContext context) {
-            return BookBottomSheet(book: book);
-          });
+      if (inShelf) {
+        selectedBookId.value = book.id;
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => BookDetail(book: book)),
+      );
     }
 
     BookSyncStatusEnum bookSyncStatus =
@@ -49,6 +56,7 @@ class BookItem extends ConsumerWidget {
 
     return GestureDetector(
       onTap: () {
+        selectedBookId.value = null;
         pushToReadingPage(ref, context, book);
       },
       onLongPress: () {

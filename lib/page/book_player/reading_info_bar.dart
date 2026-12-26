@@ -18,6 +18,7 @@ class ReadingInfoBar extends StatefulWidget {
     required this.chapterPage,
     required this.chapterPages,
     required this.bookProgress,
+    this.chapterMinutes,
   });
 
   final ReadingInfoModel settings;
@@ -26,6 +27,7 @@ class ReadingInfoBar extends StatefulWidget {
   final int chapterPage;
   final int chapterPages;
   final double bookProgress;
+  final int? chapterMinutes;
 
   bool get _showBattery => [
         settings.header.left,
@@ -121,7 +123,10 @@ class _ReadingInfoBarState extends State<ReadingInfoBar> {
       case ReadingInfoEnum.chapterTitle:
         return Text(widget.chapterTitle, style: style);
       case ReadingInfoEnum.chapterProgress:
-        return Text('${widget.chapterPage}/${widget.chapterPages}',
+        final left = widget.chapterMinutes;
+        return Text(
+            '${widget.chapterPage}/${widget.chapterPages}'
+            '${left == null ? '' : ' · $left min left'}',
             style: style);
       case ReadingInfoEnum.bookProgress:
         return Text('${(widget.bookProgress * 100).toStringAsFixed(2)}%',

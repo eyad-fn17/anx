@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 
+import 'package:anx_reader/utils/toast/common.dart';
+import 'package:anx_reader/service/my_lists.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/dao/book.dart';
 import 'package:anx_reader/dao/book_note.dart';
@@ -662,6 +664,11 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
         callback: (args) {
           Map<String, dynamic> location = args[0];
           if (cfi == location['cfi']) return;
+          final hadBookmark = bookmarkExists;
+          // Checked before this session first saves the time of reading.
+          _recap();
+          _idleSeconds = 0;
+          chapterWordsLeft = location['chapterWordsLeft'] ?? 0;
           // if (chapterHref != location['chapterHref']) {
           //   refreshToc();
           // }
@@ -686,10 +693,17 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
                 chapterCurrentPage: chapterCurrentPage,
                 chapterTotalPages: chapterTotalPages,
               );
-          widget.updateParent();
+          // Rebuilding the whole reading page is only needed for the bookmark.
+          if (bookmarkExists != hadBookmark) widget.updateParent();
           saveReadingProgress();
           readingPageKey.currentState?.resetAwakeTimer();
         });
+    controller.addJavaScriptHandler(
+        handlerName: 'onPinch',
+        callback: (args) => _onPinch((args[0] as num).toDouble()));
+    controller.addJavaScriptHandler(
+        handlerName: 'onBrightnessSwipe',
+        callback: (args) => _onBrightnessSwipe((args[0] as num).toDouble()));
     controller.addJavaScriptHandler(
         handlerName: 'onClick',
         callback: (args) {
@@ -980,29 +994,132 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
       });
     }
     super.initState();
+    _autoTurn = Timer.periodic(
+        const Duration(seconds: 1), (_) => _tickAutoTurn());
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  /// Text of the pages already read, one entry per paragraph.
+  Future<List<String>> readText() async {
+    final result = await webViewController.callAsyncJavaScript(
+      functionBody: 'return await window.readText(${jsonEncode(cfi)});',
+    );
+    return (result?.value as List?)?.cast<String>() ?? const [];
+  }
+
+  Future<dynamic> findEarlier(String name, String cfi) async {
+    final result = await webViewController.callAsyncJavaScript(
+      // Encoded as JSON so that quotes in a name cannot break the script.
+      functionBody: 'return await window.findEarlier('
+          '${jsonEncode(name)}, ${jsonEncode(cfi)});',
+    );
+    return result.value;
+  }
+
+  int chapterWordsLeft = 0;
+  double _dim = Prefs().prefs.getDouble('readerDim') ?? 0;
+  Timer? _autoTurn;
+  int _idleSeconds = 0;
+  bool _recapChecked = false;
+
+  int? get _chapterMinutes {
+    if (chapterWordsLeft == 0) return null;
+    final pace = Prefs().prefs.getDouble('readingPace') ?? 250;
+    return (chapterWordsLeft / pace).ceil();
+  }
+
+  // Turns the page on a timer when hands-free reading is on.
+  void _tickAutoTurn() {
+    final every = Prefs().prefs.getInt('autoTurnSeconds') ?? 0;
+    final reading = mounted &&
+        ModalRoute.of(context)?.isCurrent == true &&
+        (readingPageKey.currentState?.bottomBarOffstage ?? false);
+    if (every == 0 || !reading) {
+      _idleSeconds = 0;
+    } else if (Prefs().pageTurnStyle == PageTurn.scroll) {
+      // Scrolled mode glides instead of jumping a page at a time.
+      webViewController.execute('window.autoScroll($every)');
+    } else if (++_idleSeconds >= every) {
+      _idleSeconds = 0;
+      nextPage();
+    }
+  }
+
+  void _onPinch(double scale) {
+    final style = Prefs().bookStyle;
+    final size = ((style.fontSize * scale).clamp(0.5, 3.0) * 10).round() / 10;
+    final updated = style.copyWith(fontSize: size);
+    Prefs().saveBookStyleToPrefs(updated);
+    changeStyle(updated);
+    AnxToast.show('Text size ${(size * 100).round()}%');
+  }
+
+  // Swiping down dims, swiping up brightens (up to the system brightness).
+  void _onBrightnessSwipe(double delta) {
+    setState(() => _dim = (_dim + delta).clamp(0.0, 0.8));
+    Prefs().prefs.setDouble('readerDim', _dim);
+  }
+
+  // After a few days away, show the lines before the current position.
+  Future<void> _recap() async {
+    if (_recapChecked) return;
+    _recapChecked = true;
+    final saved = Prefs().prefs.getString('lastRead_${widget.book.id}');
+    final last =
+        saved == null ? widget.book.updateTime : DateTime.parse(saved);
+    if (widget.cfi != null ||
+        widget.book.readingPercentage < 0.01 ||
+        DateTime.now().difference(last).inDays < 3) {
+      return;
+    }
+    final result = await webViewController.callAsyncJavaScript(
+        functionBody: 'return window.textBefore();');
+    final text = result.value?.toString() ?? '';
+    if (text.isEmpty || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Where you were'),
+        content: SingleChildScrollView(child: Text('…$text')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Keep reading'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> saveReadingProgress() async {
     if (cfi == '' || widget.cfi != null) return;
     Book book = widget.book;
     book.lastReadPosition = cfi;
+    // Logged when first finished, not each time it is reopened.
+    final justFinished = percentage >= 0.98 && book.readingPercentage < 0.98;
     book.readingPercentage = percentage;
+    await Prefs().prefs.setString(
+        'lastRead_${book.id}', DateTime.now().toIso8601String());
+    if (justFinished) await logFinished(book.title);
     await bookDao.updateBook(book);
-    if (mounted) {
-      ref.read(bookListProvider.notifier).refresh();
-    }
+  }
+
+  // Kept so the library can be refreshed once, after the reader has closed.
+  late ProviderContainer _providers;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _providers = ProviderScope.containerOf(context, listen: false);
   }
 
   @override
   void dispose() {
     _scrollDebounceTimer?.cancel();
     _animationController?.dispose();
-    saveReadingProgress();
+    _autoTurn?.cancel();
+    final providers = _providers;
+    saveReadingProgress().then(
+        (_) => providers.read(bookListProvider.notifier).refresh());
     removeOverlay();
     super.dispose();
   }
@@ -1111,6 +1228,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
       chapterTitle: chapterCurrentPage == 1 ? widget.book.title : chapterTitle,
       chapterPage: chapterCurrentPage,
       chapterPages: chapterTotalPages,
+      chapterMinutes: _chapterMinutes,
       bookProgress: percentage,
     );
   }
@@ -1170,6 +1288,14 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
           children: [
             buildWebviewWithIOSWorkaround(context, url, initialCfi),
             readingInfoWidget(),
+            if (_dim > 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ColoredBox(
+                    color: Colors.black.withAlpha((_dim * 255).round()),
+                  ),
+                ),
+              ),
             if (showHistory) _buildHistoryCapsule(),
             if (Prefs().openBookAnimation)
               SizedBox.expand(

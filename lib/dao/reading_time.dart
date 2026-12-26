@@ -284,6 +284,29 @@ class ReadingTimeDao extends BaseDao {
     return rows;
   }
 
+  /// (book id, day, seconds) for every day anything was read.
+  Future<List<(int, String, int)>> selectDailyByBook() =>
+      rawQueryList<(int, String, int)>(
+        'SELECT book_id, date, SUM(reading_time) AS total FROM $table '
+        'GROUP BY book_id, date',
+        mapper: (row) => (
+          row['book_id'] as int,
+          '${row['date']}',
+          row['total'] as int? ?? 0,
+        ),
+      );
+
+  /// Seconds read today, across all books.
+  Future<int> selectReadingTimeToday() async {
+    final total = await rawQuerySingle(
+      'SELECT SUM(reading_time) AS total_sum FROM $table '
+      'WHERE DATE(date) = DATE(?)',
+      arguments: [DateTime.now().toIso8601String().substring(0, 10)],
+      mapper: (row) => row['total_sum'] as int? ?? 0,
+    );
+    return total ?? 0;
+  }
+
   Future<int> selectTotalReadingTimeByBookId(int bookId) async {
     final total = await rawQuerySingle(
       'SELECT SUM(reading_time) AS total_sum FROM $table WHERE book_id = ?',

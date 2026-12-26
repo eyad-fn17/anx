@@ -1,3 +1,6 @@
+import 'package:anx_reader/service/library/library_meta.dart';
+import 'package:anx_reader/widgets/context_menu/character_card.dart';
+import 'package:anx_reader/widgets/reading_page/reader_ambient.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -488,7 +491,14 @@ class ReadingPageState extends ConsumerState<ReadingPage>
   }
 
   Future<void> onLoadEnd() async {
-    if (Prefs().autoSummaryPreviousContent) {
+    applyReaderMotion();
+    // Set when the file was replaced with one in another format.
+    final restore = LibraryMeta.book(_book.id)['restorePct'] as num?;
+    if (restore != null) {
+      await LibraryMeta.setBook(_book.id, {'restorePct': null});
+      await epubPlayerKey.currentState?.goToPercentage(restore.toDouble());
+    }
+    if (EnvVar.enableAIFeature && Prefs().autoSummaryPreviousContent) {
       final delayLevel = Prefs().autoSummaryDelayLevel;
       final now = DateTime.now();
 
@@ -566,6 +576,9 @@ class ReadingPageState extends ConsumerState<ReadingPage>
         onPressed: () {
           setState(() {
             _aiChat = null;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) requestReaderFocus();
           });
         },
         icon: const Icon(Icons.close),
@@ -770,6 +783,11 @@ class ReadingPageState extends ConsumerState<ReadingPage>
                   actions: [
                     if (EnvVar.enableAIFeature) aiButton,
                     IconButton(
+                      icon: const Icon(Icons.people_outline),
+                      tooltip: 'Characters',
+                      onPressed: () => showCharacterList(context),
+                    ),
+                    IconButton(
                       icon: const Icon(Icons.copy),
                       tooltip: L10n.of(context).readingPageCopyChapterContent,
                       onPressed: () async {
@@ -892,6 +910,14 @@ class ReadingPageState extends ConsumerState<ReadingPage>
             child: Scaffold(
               key: _scaffoldKey,
               resizeToAvoidBottomInset: false,
+              // Give page-turn keys back to the reader after the TOC closes.
+              onDrawerChanged: (isOpened) {
+                if (!isOpened) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) requestReaderFocus();
+                  });
+                }
+              },
               drawer: PointerInterceptor(
                 child: Drawer(
                   width: math.min(
@@ -932,15 +958,18 @@ class ReadingPageState extends ConsumerState<ReadingPage>
                             onKeyEvent: _handleReaderKeyEvent,
                             child: Stack(
                               children: [
-                                EpubPlayer(
-                                  key: epubPlayerKey,
+                                ReaderAmbient(
                                   book: _book,
-                                  cfi: widget.cfi,
-                                  showOrHideAppBarAndBottomBar:
-                                      showOrHideAppBarAndBottomBar,
-                                  onLoadEnd: onLoadEnd,
-                                  initialThemes: widget.initialThemes,
-                                  updateParent: updateState,
+                                  child: EpubPlayer(
+                                    key: epubPlayerKey,
+                                    book: _book,
+                                    cfi: widget.cfi,
+                                    showOrHideAppBarAndBottomBar:
+                                        showOrHideAppBarAndBottomBar,
+                                    onLoadEnd: onLoadEnd,
+                                    initialThemes: widget.initialThemes,
+                                    updateParent: updateState,
+                                  ),
                                 ),
                                 if (_isResizingAiChat)
                                   SizedBox.expand(

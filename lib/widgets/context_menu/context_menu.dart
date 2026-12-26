@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:anx_reader/service/dictionary.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/page/reading_page.dart';
 import 'package:anx_reader/widgets/common/axis_flex.dart';
@@ -314,6 +315,12 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
     _noteId = widget.annoId;
     _bottomInset = widget.initialBottomInset;
     _menuConstraints = _buildConstraints(widget.initialBottomInset);
+    // Single words show their meaning straight away.
+    final word = dictionaryWord(widget.annoContent);
+    if (word != null && !_showTranslationMenu) {
+      _showSearchMenu = true;
+      _searchQuery = word;
+    }
     _scheduleRecalculate();
   }
 

@@ -1,5 +1,6 @@
-import 'dart:ui';
-
+import 'package:anx_reader/page/settings_page/sync.dart';
+import 'package:anx_reader/service/book.dart';
+import 'package:anx_reader/dao/book.dart';
 import 'package:anx_reader/dao/database.dart';
 import 'package:anx_reader/enums/sync_direction.dart';
 import 'package:anx_reader/enums/sync_trigger.dart';
@@ -43,15 +44,46 @@ class HomePage extends ConsumerStatefulWidget {
   ConsumerState<ConsumerStatefulWidget> createState() => _HomePageState();
 }
 
-class _HomePageState extends ConsumerState<HomePage> {
+class _HomePageState extends ConsumerState<HomePage>
+    with WidgetsBindingObserver {
   String _currentTab = 'bookshelf';
 
   bool? _expanded;
 
   @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _openFromWidget();
+  }
+
+  // Opens the last book when the app was started from the home screen widget.
+  Future<void> _openFromWidget() async {
+    await Prefs().prefs.reload();
+    if (!(Prefs().prefs.getBool('openLastBook') ?? false)) return;
+    await Prefs().prefs.remove('openLastBook');
+    final id = Prefs().prefs.getInt('lastReadBook');
+    // Leave things alone if a book or another screen is already open.
+    if (id == null || !mounted || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final book = await bookDao.selectBookById(id);
+    if (mounted) await pushToReadingPage(ref, context, book);
+  }
+
+  @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => initAnx());
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await initAnx();
+      await _openFromWidget();
+      await autoBackupIfDue();
+    });
   }
 
   Future<void> _checkWindowsWebview() async {
@@ -182,7 +214,16 @@ class _HomePageState extends ConsumerState<HomePage> {
         if (Prefs().bottomNavigatorShowNote) NotesPage(controller: controller),
         SettingsPage(controller: controller),
       ];
-      return page[index];
+      // Fade the new tab in instead of cutting to it.
+      if (Prefs().eInkMode) return page[index];
+      return TweenAnimationBuilder<double>(
+        key: ValueKey(index),
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
+        child: page[index],
+      );
     }
 
     void onBottomTap(int index, bool fromRail) {
@@ -282,15 +323,13 @@ class _HomePageState extends ConsumerState<HomePage> {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(32),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 10.0, sigmaY: 10.0),
-                  child: Container(
+                child: Container(
                     height: 64,
                     decoration: BoxDecoration(
                       color: Theme.of(context)
                           .colorScheme
                           .surfaceContainer
-                          .withAlpha(123),
+                          .withAlpha(242),
                       borderRadius: BorderRadius.circular(32),
                       border: Border.all(
                         color: Theme.of(context).colorScheme.outline,
@@ -311,7 +350,6 @@ class _HomePageState extends ConsumerState<HomePage> {
                       // height: 64,
                     ),
                   ),
-                ),
               ),
             ),
           );

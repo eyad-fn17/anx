@@ -37,7 +37,8 @@ class BookCover extends StatelessWidget {
       child = Container(
         decoration: BoxDecoration(
           image: DecorationImage(
-            image: FileImage(file),
+            // Decode a thumbnail, not the full-size cover, to save memory.
+            image: ResizeImage(FileImage(file), width: 600),
             fit: BoxFit.cover,
           ),
         ),

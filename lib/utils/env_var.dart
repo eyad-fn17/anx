@@ -28,5 +28,5 @@ class EnvVar {
   static bool get enableOpenAiConfig => !showBeian;
   static bool get showTelegramLink => !showBeian;
 
-  static bool get enableAIFeature => !isOhosStore;
+  static bool get enableAIFeature => false;
 }

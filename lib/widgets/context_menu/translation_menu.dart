@@ -120,7 +120,9 @@ class _TranslationMenuState extends State<TranslationMenu> {
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOut,
         child: Container(
-          height: widget.axis == Axis.vertical ? double.infinity : 150,
+          height: widget.axis == Axis.vertical
+              ? double.infinity
+              : (MediaQuery.sizeOf(context).height * 0.3).clamp(150.0, 240.0),
           width: widget.axis == Axis.vertical ? 100 : double.infinity,
           decoration: widget.decoration,
           padding: const EdgeInsets.all(8),
