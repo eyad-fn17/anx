@@ -171,3 +171,66 @@ Future<List<OnlineBook>> hardcoverForLibrary(List<Book> library) async {
           ],
   ].take(25).toList();
 }
+
+// Series lookups run over a whole library, so stay under the rate limit.
+Future<Map<String, dynamic>> _paced(
+  String query,
+  Map<String, dynamic> variables,
+) async {
+  await Future<void>.delayed(const Duration(milliseconds: 1100));
+  return _query(query, variables);
+}
+
+/// The series a book belongs to, in reading order, without box sets or
+/// duplicate editions. Null when Hardcover has none.
+Future<({String name, List<({double no, String title})> books})?>
+    hardcoverSeries(String title, String surname) async {
+  final search = await _paced(
+    r'query($q: String!) { search(query: $q, query_type: "Book", per_page: 5) { ids } }',
+    {'q': '$title $surname'},
+  );
+  final ids = [
+    for (final id in (search['search']?['ids'] as List?) ?? const [])
+      if (int.tryParse('$id') case final int value) value,
+  ];
+  if (ids.isEmpty) return null;
+
+  final found = await _paced(
+    r'query($ids: [Int!]!) { books(where: {id: {_in: $ids}}) { id cached_contributors book_series { featured series { id } } } }',
+    {'ids': ids},
+  );
+  final byId = {for (final b in found['books'] as List) b['id'] as int: b};
+  int? seriesId;
+  for (final id in ids) {
+    final book = byId[id];
+    // The search is fuzzy: only trust a book by the same author.
+    if (book == null ||
+        !'${book['cached_contributors']}'.toLowerCase().contains(surname)) {
+      continue;
+    }
+    final entries = [...(book['book_series'] as List? ?? const [])]
+      ..sort((a, b) => (b['featured'] == true ? 1 : 0)
+          .compareTo(a['featured'] == true ? 1 : 0));
+    if (entries.isNotEmpty) {
+      seriesId = entries.first['series']?['id'] as int?;
+      break;
+    }
+  }
+  if (seriesId == null) return null;
+
+  final data = await _paced(
+    r'query($id: Int!) { series(where: {id: {_eq: $id}}) { name book_series(distinct_on: position, order_by: [{position: asc}, {book: {users_count: desc}}], where: {compilation: {_eq: false}, book: {canonical_id: {_is_null: true}, is_partial_book: {_eq: false}}}) { position book { title } } } }',
+    {'id': seriesId},
+  );
+  final series = (data['series'] as List?)?.firstOrNull;
+  if (series == null) return null;
+  final books = [
+    for (final entry in series['book_series'] as List)
+      if (entry['position'] != null)
+        (
+          no: (entry['position'] as num).toDouble(),
+          title: '${entry['book']['title']}',
+        ),
+  ];
+  return books.isEmpty ? null : (name: '${series['name']}', books: books);
+}

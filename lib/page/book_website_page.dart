@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter/services.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/page/home_page.dart';
 import 'package:anx_reader/service/book.dart';
@@ -38,11 +37,16 @@ Future<void> findOnMyWebsite(
 String _searchScript(String title) => '''
 (() => {
   const wanted = /search|query|keyword|^(q|s|term)\$/i;
-  const input = [...document.querySelectorAll('input')].find(i =>
-    ['text', 'search', ''].includes(i.getAttribute('type') || '') &&
-    i.getClientRects().length > 0 &&
-    (i.type === 'search' || [i.name, i.id, i.placeholder,
-      i.getAttribute('aria-label') || ''].some(v => wanted.test(v))));
+  const typed = [...document.querySelectorAll('input')].filter(i =>
+    ['text', 'search', ''].includes(i.getAttribute('type') || ''));
+  const named = i => i.type === 'search' || i.closest('[role="search"]') ||
+    [i.name, i.id, i.placeholder, i.className,
+     i.getAttribute('aria-label') || '',
+     (i.form && i.form.getAttribute('action')) || ''].some(v => wanted.test(v));
+  const shown = i => i.getClientRects().length > 0;
+  // A box hidden behind a magnifier icon still works if it sits in a form.
+  const input = typed.find(i => shown(i) && named(i)) ||
+    typed.find(i => i.form && named(i));
   if (!input) return false;
   input.value = ${jsonEncode(title)};
   input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -75,15 +79,22 @@ class _BookWebsitePageState extends State<BookWebsitePage> {
     final title = _pendingSearch;
     if (title == null) return;
     _pendingSearch = null;
-    // Give sites that build their search box late a moment.
-    await Future<void>.delayed(const Duration(milliseconds: 800));
-    if (!mounted) return;
-    final found = await controller.evaluateJavascript(
-        source: _searchScript(title));
-    if (found != true && mounted) {
-      await Clipboard.setData(ClipboardData(text: title));
-      AnxToast.show('No search box found. Title copied, so you can paste it.');
+    // Some sites build their search box late, so try a few times.
+    for (var attempt = 0; attempt < 4; attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      if (!mounted) return;
+      final found =
+          await controller.evaluateJavascript(source: _searchScript(title));
+      if (found == true) return;
     }
+    // No search box: ask a search engine for the title on this website.
+    final host = Uri.tryParse(_website)?.host ?? '';
+    await controller.loadUrl(
+      urlRequest: URLRequest(
+        url: WebUri.uri(Uri.https(
+            'www.google.com', '/search', {'q': 'site:$host $title'})),
+      ),
+    );
   }
 
   Future<void> _editWebsite() async {

@@ -534,9 +534,11 @@ class _LibraryManagerState extends ConsumerState<LibraryManagerPage>
       ...?(LibraryMeta.global()['series'] as Map<String, dynamic>?),
     };
     var failed = 0;
+    // Saved orders are refreshed, once per series.
+    final fresh = <String>{};
     for (final b in _facts) {
       final book = _books[b.id]!;
-      if (b.series != null && known.containsKey(b.series)) continue;
+      if (b.series != null && fresh.contains(b.series)) continue;
       if (!mounted) return;
       setState(() => _working = b.title);
       var name = b.series;
@@ -547,8 +549,6 @@ class _LibraryManagerState extends ConsumerState<LibraryManagerPage>
         no = report.seriesNo;
       }
       final parsed = name == null ? seriesFromTitle(b.title) : null;
-      name ??= parsed?.$1;
-      no ??= parsed?.$2;
       try {
         final found = await lookupSeries(b.title, b.author);
         if (found != null) {
@@ -556,14 +556,17 @@ class _LibraryManagerState extends ConsumerState<LibraryManagerPage>
           known[name] = [
             for (final x in found.books) [x.no, x.title],
           ];
+          fresh.add(name);
           no ??= found.books
-              .where((x) => normalizeName(x.title) == normalizeName(b.title))
+              .where((x) => sameTitle(x.title, b.title))
               .firstOrNull
               ?.no;
         }
       } catch (_) {
         failed++;
       }
+      name ??= parsed?.$1;
+      no ??= parsed?.$2;
       if (name != null) {
         await LibraryMeta.setBook(b.id, {'series': name, 'seriesNo': no});
       }
@@ -575,15 +578,17 @@ class _LibraryManagerState extends ConsumerState<LibraryManagerPage>
     await _load();
     // The first book after the ones owned, for each series.
     final next = <String>[];
+    String? wanted;
     for (final series in known.entries) {
       final mine = _facts.where((b) => b.series == series.key);
       if (mine.isEmpty) continue;
       final last =
           mine.map((b) => b.seriesNo ?? 0).reduce((a, b) => a > b ? a : b);
-      final titles = {for (final b in mine) normalizeName(b.title)};
       for (final x in series.value as List) {
         final title = x[1] as String;
-        if ((x[0] as num) > last && !titles.contains(normalizeName(title))) {
+        if ((x[0] as num) > last &&
+            !mine.any((b) => sameTitle(b.title, title))) {
+          wanted ??= title;
           next.add('$title (${series.key})');
           break;
         }
@@ -592,12 +597,13 @@ class _LibraryManagerState extends ConsumerState<LibraryManagerPage>
     if (next.isNotEmpty &&
         mounted &&
         await _confirm('Next in your series:\n${next.join('\n')}\n\n'
-            'Open the download page?')) {
-      await _download();
+            'Search your website for $wanted?')) {
+      await _download(wanted);
     }
   }
 
-  Future<void> _download() async {
+  Future<void> _download([String? title]) async {
+    if (title != null) return findOnMyWebsite(context, ref, title);
     final file = await Navigator.push<File>(
       context,
       MaterialPageRoute(builder: (_) => const BookWebsitePage()),
@@ -634,7 +640,7 @@ class _LibraryManagerState extends ConsumerState<LibraryManagerPage>
                   .where(
                     (b) =>
                         b.seriesNo == no ||
-                        normalizeName(b.title) == normalizeName(title),
+                        sameTitle(b.title, title),
                   )
                   .firstOrNull;
               left.remove(match);
@@ -672,7 +678,7 @@ class _LibraryManagerState extends ConsumerState<LibraryManagerPage>
                               : '${(row.$3!.progress * 100).round()}%',
                     ),
                     onTap: () => row.$3 == null
-                        ? _download()
+                        ? _download(row.$2)
                         : _open(_books[row.$3!.id]!),
                   ),
               ],

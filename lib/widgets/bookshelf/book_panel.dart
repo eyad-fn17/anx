@@ -236,7 +236,7 @@ class _DockedPanelState extends State<_DockedPanel> {
             // Handle along the top, clear of the close button.
             Positioned(
               top: 0,
-              left: 0,
+              left: 64,
               right: 64,
               height: 48,
               child: GestureDetector(
