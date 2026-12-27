@@ -8,6 +8,7 @@ class AiPrivacy {
   static int? openBookId;
 
   static final Map<String, Future<bool>> _asking = {};
+  static final Map<String, DateTime> _refused = {};
 
   static bool isBlocked(int? bookId) =>
       Journal.aiBlockedBooks.read().any((e) => e['id'] == bookId);
@@ -19,6 +20,12 @@ class AiPrivacy {
   static Future<bool> consent(String provider) {
     if (Journal.aiConsent.read().any((e) => e['id'] == provider)) {
       return Future.value(true);
+    }
+    // Full-page translation sends many requests; ask once, not for each.
+    final refused = _refused[provider];
+    if (refused != null &&
+        DateTime.now().difference(refused) < const Duration(seconds: 30)) {
+      return Future.value(false);
     }
     return _asking[provider] ??=
         _ask(provider).whenComplete(() => _asking.remove(provider));
@@ -47,7 +54,10 @@ class AiPrivacy {
         ],
       ),
     );
-    if (ok != true) return false;
+    if (ok != true) {
+      _refused[provider] = DateTime.now();
+      return false;
+    }
     await Journal.aiConsent.add({'id': provider}, unique: 'id');
     return true;
   }

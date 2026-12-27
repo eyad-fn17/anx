@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/sync/sync_preview.dart';
 import 'dart:io' as io;
 import 'package:anx_reader/dao/database.dart';
 import 'package:anx_reader/service/sync/sync_client_base.dart';
@@ -26,6 +27,35 @@ class DatabaseSyncManager {
   /// 3. Backup current database
   /// 4. Atomic replace database
   /// 5. Validate replacement result
+  /// Compares the cloud database with this one without changing either.
+  static Future<SyncPreview> previewRemote({
+    required SyncClientBase client,
+    required String remoteDbFileName,
+  }) async {
+    final path = join((await getAnxCacheDir()).path,
+        'preview_${DateTime.now().millisecondsSinceEpoch}.db');
+    try {
+      await client.downloadFile('anx/$remoteDbFileName', path);
+      final check = await _validateDatabase(path);
+      if (!check.isValid) throw StateError('${check.error}');
+      final remote =
+          await openDatabase(path, readOnly: true, singleInstance: false);
+      try {
+        final local = await DBHelper().database;
+        return compareLibraries(
+          localBooks: await local.query('tb_books'),
+          localNotes: await local.query('tb_notes'),
+          remoteBooks: await remote.query('tb_books'),
+          remoteNotes: await remote.query('tb_notes'),
+        );
+      } finally {
+        await remote.close();
+      }
+    } finally {
+      await _cleanupTempFile(path);
+    }
+  }
+
   static Future<DatabaseSyncResult> safeDownloadDatabase({
     required SyncClientBase client,
     required String remoteDbFileName,

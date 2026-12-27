@@ -1,3 +1,4 @@
+import 'package:anx_reader/widgets/sync_preview_button.dart';
 import 'dart:async';
 import 'dart:io' as io;
 import 'package:anx_reader/enums/sync_direction.dart';
@@ -234,6 +235,11 @@ class Sync extends _$Sync {
                   '${L10n.of(context).bookSyncStatusLocalUpdateTime} ${localDb.lastModifiedSync()}'),
               Text(
                   '${L10n.of(context).syncRemoteDataUpdateTime} ${remoteDb.mTime}'),
+              if (_syncClient case final client?)
+                SyncPreviewButton(
+                  client: client,
+                  remoteDbFileName: 'database$currentDbVersion.db',
+                ),
             ],
           ),
           actionsOverflowDirection: VerticalDirection.up,
