@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/ai/ai_privacy.dart';
 import 'package:anx_reader/dao/book.dart';
 import 'package:anx_reader/dao/book_note.dart';
 import 'package:anx_reader/models/book.dart';
@@ -53,13 +54,15 @@ class NotesRepository {
   }) async {
     final query = keyword?.trim();
 
-    final notes = await bookNoteDao.searchBookNotesAdvanced(
+    final found = await bookNoteDao.searchBookNotesAdvanced(
       keyword: query,
       bookId: bookId,
       from: from,
       to: to,
       limit: limit,
     );
+    final notes =
+        found.where((n) => !AiPrivacy.isBlocked(n.bookId)).toList();
 
     if (notes.isEmpty) {
       return const [];

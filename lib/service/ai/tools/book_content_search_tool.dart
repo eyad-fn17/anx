@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/ai/ai_privacy.dart';
 import 'dart:async';
 
 import 'package:anx_reader/l10n/generated/L10n.dart';
@@ -58,6 +59,9 @@ class BookContentSearchTool
 
   @override
   Future<Map<String, dynamic>> run(BookContentSearchInput input) async {
+    if (AiPrivacy.isBlocked(input.bookId)) {
+      throw StateError('AI is turned off for this book');
+    }
     return _repository.search(input);
   }
 }

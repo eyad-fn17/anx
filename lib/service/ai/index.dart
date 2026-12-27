@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/ai/ai_privacy.dart';
 import 'package:anx_reader/service/ai/ai_usage.dart';
 import 'dart:async';
 import 'dart:io';
@@ -250,6 +251,14 @@ Stream<String> _executeStream({
   required List<ChatMessage> sanitizedMessages,
   required bool useAgent,
 }) async* {
+  if (AiPrivacy.isBlocked(AiPrivacy.openBookId)) {
+    yield 'AI is turned off for this book.';
+    return;
+  }
+  if (!await AiPrivacy.consent(providerId)) {
+    yield 'Nothing was sent: AI access was not allowed.';
+    return;
+  }
   Stream<String> stream;
   if (useAgent) {
     final inputMessage = _latestUserMessage(sanitizedMessages);

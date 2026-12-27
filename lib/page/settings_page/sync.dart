@@ -1,3 +1,4 @@
+import 'package:anx_reader/utils/app_version.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -116,6 +117,19 @@ class _SyncSettingState extends ConsumerState<SyncSetting> {
                   setState(() {
                     Prefs().autoSync = value;
                   });
+                }),
+            SettingsTile.navigation(
+                title: const Text('Copy diagnostic report'),
+                leading: const Icon(Icons.bug_report_outlined),
+                onPressed: (context) async {
+                  final report = [
+                    'Version: ${await getAppVersion()}',
+                    'Android: ${Platform.operatingSystemVersion}',
+                    for (final e in Journal.sync.read().take(20))
+                      '${e['time']} ${e['direction']} ${e['error'] ?? 'ok'}',
+                  ].join('\n').replaceAll(RegExp(r'https?://[^\s,]+'), '<url>');
+                  await Clipboard.setData(ClipboardData(text: report));
+                  AnxToast.show('Report copied');
                 }),
             SettingsTile.navigation(
                 title: const Text('Sync history'),

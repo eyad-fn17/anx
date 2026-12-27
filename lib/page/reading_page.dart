@@ -1,3 +1,5 @@
+import 'package:anx_reader/service/ai/ai_privacy.dart';
+import 'package:anx_reader/service/book_style_pin.dart';
 import 'package:anx_reader/service/library/library_meta.dart';
 import 'package:anx_reader/widgets/context_menu/character_card.dart';
 import 'package:anx_reader/widgets/reading_page/reader_ambient.dart';
@@ -115,6 +117,8 @@ class ReadingPageState extends ConsumerState<ReadingPage>
     setAwakeTimer(Prefs().awakeTime);
 
     _book = widget.book;
+    BookStylePin.open(this, _book.id);
+    AiPrivacy.openBookId = _book.id;
     heroTag = widget.heroTag ?? 'preventHeroWhenStart';
     // _volumeKeyBoard = VolumeKeyBoard.instance;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -149,6 +153,8 @@ class ReadingPageState extends ConsumerState<ReadingPage>
 
   @override
   void dispose() {
+    BookStylePin.close(this);
+    if (AiPrivacy.openBookId == _book.id) AiPrivacy.openBookId = null;
     Sync().syncData(SyncDirection.both, ref, trigger: SyncTrigger.auto);
     _readTimeWatch.stop();
     _awakeTimer?.cancel();

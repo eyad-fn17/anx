@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/ai/ai_privacy.dart';
 import 'package:anx_reader/widgets/bookshelf/book_bottom_sheet.dart';
 import 'package:anx_reader/service/my_lists.dart';
 import 'package:anx_reader/utils/toast/common.dart';
@@ -554,6 +555,19 @@ class _BookDetailState extends ConsumerState<BookDetail> {
                 label: Text(isEditing
                     ? L10n.of(context).bookDetailSave
                     : L10n.of(context).bookDetailEdit),
+              ),
+              TextButton.icon(
+                onPressed: () async {
+                  await AiPrivacy.setBlocked(
+                      book.id, !AiPrivacy.isBlocked(book.id));
+                  if (mounted) setState(() {});
+                },
+                icon: Icon(AiPrivacy.isBlocked(book.id)
+                    ? Icons.block
+                    : Icons.smart_toy_outlined),
+                label: Text(AiPrivacy.isBlocked(book.id)
+                    ? 'AI off for this book'
+                    : 'AI on for this book'),
               ),
               TextButton.icon(
                 onPressed: _findCoverOnline,

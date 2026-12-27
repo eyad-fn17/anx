@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/book_style_pin.dart';
 import 'dart:io';
 
 
@@ -38,6 +39,7 @@ Future<void> main() async {
   AnxLog.init();
   AnxError.init();
   await DBHelper().initDB();
+  BookStylePin.restore();
 
   Server().start();
 

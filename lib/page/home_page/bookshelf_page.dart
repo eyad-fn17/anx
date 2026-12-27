@@ -1,3 +1,4 @@
+import 'package:anx_reader/page/opds_page.dart';
 import 'package:anx_reader/page/library_manager_page.dart';
 import 'dart:io';
 import 'dart:math';
@@ -510,6 +511,14 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
           )),
       actions: [
         const SyncButton(),
+        IconButton(
+          tooltip: 'Catalogs',
+          icon: const Icon(Icons.public),
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(builder: (_) => const OpdsPage()),
+          ),
+        ),
         IconButton(
           icon: const Icon(Icons.add),
           onPressed: _importBook,

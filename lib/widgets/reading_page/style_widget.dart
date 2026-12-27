@@ -1,3 +1,7 @@
+import 'package:anx_reader/service/book_style_pin.dart';
+import 'package:anx_reader/utils/toast/common.dart';
+import 'package:flutter/services.dart';
+import 'dart:convert';
 import 'package:anx_reader/service/journal.dart';
 import 'dart:io';
 
@@ -95,6 +99,7 @@ class StyleWidgetState extends State<StyleWidget> {
   int? currentThemeId = Prefs().readTheme.id;
 
   Future<void> showPresets() async {
+    final bookId = widget.epubPlayerKey.currentState!.widget.book.id;
     final name = TextEditingController();
     await showDialog(
       context: context,
@@ -113,12 +118,31 @@ class StyleWidgetState extends State<StyleWidget> {
                       applyPreset(preset);
                       Navigator.pop(context);
                     },
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () async {
-                        await Journal.presets.remove('name', preset['name']);
-                        refresh(() {});
-                      },
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Always use for this book',
+                          icon: Icon(BookStylePin.pinned(bookId) ==
+                                  preset['name']
+                              ? Icons.push_pin
+                              : Icons.push_pin_outlined),
+                          onPressed: () async {
+                            await BookStylePin.toggle(
+                                bookId, '${preset['name']}');
+                            applyPreset(BookStylePin.current());
+                            refresh(() {});
+                          },
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () async {
+                            await Journal.presets
+                                .remove('name', preset['name']);
+                            refresh(() {});
+                          },
+                        ),
+                      ],
                     ),
                   ),
                 TextField(
@@ -131,6 +155,37 @@ class StyleWidgetState extends State<StyleWidget> {
             ),
           ),
           actions: [
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(
+                    ClipboardData(text: jsonEncode(Journal.presets.read())));
+                AnxToast.show('Presets copied');
+              },
+              child: const Text('Export'),
+            ),
+            TextButton(
+              onPressed: () async {
+                final data = await Clipboard.getData(Clipboard.kTextPlain);
+                try {
+                  for (final p in jsonDecode(data?.text ?? '') as List) {
+                    // Reject anything that would not apply cleanly.
+                    BookStyle.fromJson(p['style'] as String);
+                    ReadTheme.fromJson(p['theme'] as String);
+                    FontModel.fromJson(p['font'] as String);
+                    await Journal.presets.add({
+                      'name': p['name'] as String,
+                      'style': p['style'],
+                      'theme': p['theme'],
+                      'font': p['font'],
+                    }, unique: 'name');
+                  }
+                } catch (_) {
+                  AnxToast.show('No presets on the clipboard');
+                }
+                refresh(() {});
+              },
+              child: const Text('Import'),
+            ),
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Close'),

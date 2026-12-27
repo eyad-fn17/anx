@@ -1,3 +1,4 @@
+import 'package:anx_reader/widgets/ai/tool_tiles/passage_list.dart';
 import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/service/ai/tools/ai_tool_registry.dart';
 import 'package:anx_reader/utils/ai_reasoning_parser.dart';
@@ -39,6 +40,9 @@ class _ToolStepTileState extends State<ToolStepTile> {
               label: 'Input',
               value: widget.step.input!,
             ),
+          if (widget.step.name == 'book_content_search' &&
+              widget.step.output != null)
+            PassageList(output: widget.step.output!),
           if (widget.step.output != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
