@@ -53,6 +53,7 @@ const String _prefsBackupEntryValueKey = 'value';
 const Set<String> _prefsImportSkipKeys = {
   'iapPurchaseStatus',
   'iapLastCheckTime',
+  'lastSyncedLocalDbTime',
   'customStoragePath',
   'pendingStorageMigration',
 };
@@ -1325,6 +1326,17 @@ class Prefs extends ChangeNotifier {
   set showTextUnderIconButton(bool show) {
     prefs.setBool('showTextUnderIconButton', show);
     notifyListeners();
+  }
+
+  DateTime? get lastSyncedLocalDbTime =>
+      DateTime.tryParse(prefs.getString('lastSyncedLocalDbTime') ?? '');
+
+  set lastSyncedLocalDbTime(DateTime? date) {
+    if (date == null) {
+      prefs.remove('lastSyncedLocalDbTime');
+    } else {
+      prefs.setString('lastSyncedLocalDbTime', date.toIso8601String());
+    }
   }
 
   DateTime? get lastUploadBookDate {

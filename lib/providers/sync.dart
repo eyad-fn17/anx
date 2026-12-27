@@ -10,6 +10,7 @@ import 'package:anx_reader/models/sync_state_model.dart';
 import 'package:anx_reader/providers/book_list.dart';
 import 'package:anx_reader/providers/sync_status.dart';
 import 'package:anx_reader/providers/tb_groups.dart';
+import 'package:anx_reader/service/sync/sync_plan.dart';
 import 'package:anx_reader/service/sync/sync_client_factory.dart';
 import 'package:anx_reader/service/sync/sync_client_base.dart';
 import 'package:anx_reader/service/database_sync_manager.dart';
@@ -165,7 +166,8 @@ class Sync extends _$Sync {
     AnxLog.info('localDbTime: $localDbTime, remoteDbTime: ${remoteDb?.mTime}');
 
     // Less than 5s difference, no sync needed
-    if (remoteDb != null &&
+    if (requestedDirection != SyncDirection.both &&
+        remoteDb != null &&
         localDbTime.difference(remoteDb.mTime!).inSeconds.abs() < 5) {
       return null;
     }
@@ -178,15 +180,23 @@ class Sync extends _$Sync {
     }
 
     if (requestedDirection == SyncDirection.both) {
-      if (Prefs().lastUploadBookDate == null ||
-          Prefs()
-                  .lastUploadBookDate!
-                  .difference(remoteDb.mTime!)
-                  .inSeconds
-                  .abs() >
-              5) {
-        final choice = await _showSyncDirectionDialog(localDb, remoteDb);
-        return choice == null ? null : (direction: choice, remote: remoteDb);
+      switch (planAutoSync(
+        localModified: localDbTime,
+        remoteModified: remoteDb.mTime!,
+        lastSyncedLocal: Prefs().lastSyncedLocalDbTime,
+        lastSyncedRemote: Prefs().lastUploadBookDate,
+      )) {
+        case AutoSyncAction.ask:
+          final choice = await _showSyncDirectionDialog(localDb, remoteDb);
+          return choice == null ? null : (direction: choice, remote: remoteDb);
+        case AutoSyncAction.upload:
+          if (await _rejectEmptyLibraryUploadIfNeeded()) {
+            return null;
+          }
+          return (direction: SyncDirection.upload, remote: remoteDb);
+        case AutoSyncAction.none:
+          // `both` here means the database is current; files still sync.
+          return (direction: SyncDirection.both, remote: remoteDb);
       }
     }
 
@@ -432,7 +442,8 @@ class Sync extends _$Sync {
     const remoteDbFileName = 'database$currentDbVersion.db';
     final databasePath = await getAnxDataBasesPath();
     final localDbPath = join(databasePath, 'app_database.db');
-    io.File localDb = io.File(localDbPath);
+    // Read before the upload snapshot, so later writes count as unsynced.
+    final localTimeBefore = DBHelper.getLatestModTime(localDbPath);
 
     RemoteFile? uploaded;
     try {
@@ -479,41 +490,7 @@ class Sync extends _$Sync {
           break;
 
         case SyncDirection.both:
-          if (remoteDb == null ||
-              remoteDb.mTime!.isBefore(localDb.lastModifiedSync())) {
-            if (await _rejectEmptyLibraryUploadIfNeeded()) {
-              return false;
-            }
-            uploaded = await _uploadDatabase(
-              client,
-              'anx/$remoteDbFileName',
-              remoteDb,
-            );
-          } else if (remoteDb.mTime!.isAfter(localDb.lastModifiedSync())) {
-            // Use safe database download method
-            final result = await DatabaseSyncManager.safeDownloadDatabase(
-              client: client,
-              remoteDbFileName: remoteDbFileName,
-              onProgress: (received, total) {
-                changeState(
-                  state.copyWith(
-                    direction: SyncDirection.download,
-                    fileName: remoteDbFileName,
-                    isSyncing: received < total,
-                    count: received,
-                    total: total,
-                  ),
-                );
-              },
-            );
-
-            if (!result.isSuccess) {
-              await DatabaseSyncManager.showSyncErrorDialog(result);
-              AnxLog.severe('Database sync failed: ${result.message}');
-              return false;
-            }
-          }
-          break;
+          return true;
       }
 
       // Update last sync time
@@ -521,6 +498,9 @@ class Sync extends _$Sync {
           uploaded ?? await client.readProps('anx/$remoteDbFileName');
       if (newRemoteDb != null) {
         Prefs().lastUploadBookDate = newRemoteDb.mTime;
+        Prefs().lastSyncedLocalDbTime = direction == SyncDirection.upload
+            ? localTimeBefore
+            : DBHelper.getLatestModTime(localDbPath);
       }
       return true;
     } catch (e) {
