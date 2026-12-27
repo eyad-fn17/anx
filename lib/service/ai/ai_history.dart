@@ -14,6 +14,8 @@ class AiChatHistoryEntry {
     required this.updatedAt,
     required this.messages,
     required this.completed,
+    this.bookId,
+    this.bookTitle,
   });
 
   final String id;
@@ -23,6 +25,10 @@ class AiChatHistoryEntry {
   final int updatedAt;
   final List<ChatMessage> messages;
   final bool completed;
+
+  /// The book open when the conversation started, if any.
+  final int? bookId;
+  final String? bookTitle;
 
   AiChatHistoryEntry copyWith({
     List<ChatMessage>? messages,
@@ -38,6 +44,8 @@ class AiChatHistoryEntry {
       updatedAt: updatedAt ?? this.updatedAt,
       messages: messages ?? this.messages,
       completed: completed ?? this.completed,
+      bookId: bookId,
+      bookTitle: bookTitle,
     );
   }
 
@@ -49,6 +57,8 @@ class AiChatHistoryEntry {
       'createdAt': createdAt,
       'updatedAt': updatedAt,
       'completed': completed,
+      if (bookId != null) 'bookId': bookId,
+      if (bookTitle != null) 'bookTitle': bookTitle,
       'messages': messages.map((m) => m.toMap()).toList(growable: false),
     };
   }
@@ -79,6 +89,8 @@ class AiChatHistoryEntry {
           ? json['updatedAt'] as int
           : DateTime.now().millisecondsSinceEpoch,
       completed: json['completed'] == true,
+      bookId: json['bookId'] as int?,
+      bookTitle: json['bookTitle'] as String?,
       messages: messages,
     );
   }

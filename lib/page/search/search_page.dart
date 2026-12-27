@@ -10,6 +10,7 @@ import 'package:anx_reader/utils/error_handler.dart';
 import 'package:anx_reader/widgets/book_notes/book_note_tile.dart';
 import 'package:anx_reader/widgets/bookshelf/book_item.dart';
 import 'package:anx_reader/widgets/common/container/filled_container.dart';
+import 'package:anx_reader/page/search/library_search_page.dart';
 import 'package:anx_reader/service/journal.dart';
 import 'package:anx_reader/utils/toast/common.dart';
 import 'package:flutter/material.dart';
@@ -120,6 +121,21 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 : Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      IconButton(
+                        tooltip: 'Search inside all books',
+                        icon: const Icon(Icons.manage_search),
+                        onPressed: () {
+                          final q = _controller.text.trim();
+                          if (q.isEmpty) return;
+                          _remember(q);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => LibrarySearchPage(query: q),
+                            ),
+                          );
+                        },
+                      ),
                       IconButton(
                         tooltip: 'Save search',
                         icon: const Icon(Icons.bookmark_add_outlined),

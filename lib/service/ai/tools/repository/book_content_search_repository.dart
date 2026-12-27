@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:anx_reader/models/book.dart';
 import 'package:anx_reader/page/book_player/epub_player.dart';
-import 'package:anx_reader/providers/toc_search.dart';
 import 'package:anx_reader/service/ai/tools/input/book_content_search_input.dart';
 import 'package:anx_reader/service/ai/tools/repository/books_repository.dart';
 import 'package:anx_reader/service/book_player/book_player_server.dart';
@@ -13,11 +12,9 @@ import 'package:anx_reader/utils/webView/anx_headless_webview.dart';
 import 'package:anx_reader/utils/webView/epub_webview_controller.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class BookContentSearchRepository {
   BookContentSearchRepository({
-    required this.ref,
     BooksRepository? booksRepository,
     Duration? searchTimeout,
     Duration? sessionIdleTimeout,
@@ -25,7 +22,6 @@ class BookContentSearchRepository {
         _searchTimeout = searchTimeout ?? const Duration(seconds: 15),
         _sessionIdleTimeout = sessionIdleTimeout ?? const Duration(minutes: 3);
 
-  final WidgetRef ref;
   final BooksRepository _booksRepository;
   final Duration _searchTimeout;
   final Duration _sessionIdleTimeout;
@@ -81,17 +77,6 @@ class BookContentSearchRepository {
       }
     }
   }
-  Future<bool> _waitForTocSearchComplete({required Duration timeout}) async {
-    final deadline = DateTime.now().add(timeout);
-    while (DateTime.now().isBefore(deadline)) {
-      if (ref.read(tocSearchProvider).progress >= 1.0) {
-        return true;
-      }
-      await Future.delayed(const Duration(milliseconds: 50));
-    }
-    return false;
-  }
-
   Future<Book> _resolveBook(int bookId) async {
     if (bookId <= 0) {
       throw ArgumentError('bookId must be greater than zero');

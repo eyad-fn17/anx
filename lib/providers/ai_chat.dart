@@ -1,3 +1,4 @@
+import 'package:anx_reader/providers/current_reading.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/providers/ai_history.dart';
 import 'package:anx_reader/service/ai/ai_history.dart';
@@ -54,6 +55,8 @@ class AiChat extends _$AiChat {
       }
     }
     final now = DateTime.now().millisecondsSinceEpoch;
+    final reading = widgetRef.read(currentReadingProvider);
+    final openBook = reading.isReading ? reading.book : null;
 
     List<ChatMessage> messages = [
       ...state.whenOrNull(data: (data) => data) ?? [],
@@ -76,6 +79,8 @@ class AiChat extends _$AiChat {
               updatedAt: now,
               messages: List<ChatMessage>.from(updatedMessages),
               completed: false,
+              bookId: openBook?.id,
+              bookTitle: openBook?.title,
             ))
         .copyWith(
       messages: List<ChatMessage>.from(updatedMessages),

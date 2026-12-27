@@ -6,6 +6,7 @@ import 'package:anx_reader/config/shared_preference_provider.dart';
 class Journal {
   const Journal(this.key, {this.limit = 100});
 
+  static const aiUsage = Journal('aiUsage');
   static const sync = Journal('syncHistory');
   static const sessions = Journal('readingSessions', limit: 500);
   static const searches = Journal('searchHistory', limit: 10);

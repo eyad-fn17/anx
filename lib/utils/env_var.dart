@@ -8,5 +8,5 @@ class EnvVar {
   static bool get enableDonation => !isPlayStore;
   static bool get enableInAppPurchase => isPlayStore;
 
-  static bool get enableAIFeature => false;
+  static bool get enableAIFeature => true;
 }

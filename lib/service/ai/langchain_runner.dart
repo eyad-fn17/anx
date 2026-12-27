@@ -17,6 +17,7 @@ class CancelableLangchainRunner {
   Stream<String> stream({
     required BaseChatModel model,
     required PromptValue prompt,
+    void Function(LanguageModelUsage usage)? onUsage,
   }) {
     String thinkBuffer = '';
     String answerBuffer = '';
@@ -26,7 +27,16 @@ class CancelableLangchainRunner {
     late StreamController<String> controller;
     controller = StreamController<String>(
       onListen: () {
-        final source = model.stream(prompt);
+        LanguageModelUsage? usage;
+        final source = model.stream(prompt).map((chunk) {
+          usage = usage?.concat(chunk.usage) ?? chunk.usage;
+          return chunk;
+        }).transform(StreamTransformer<ChatResult, ChatResult>.fromHandlers(
+          handleDone: (sink) {
+            if (usage != null) onUsage?.call(usage!);
+            sink.close();
+          },
+        ));
         _subscription = source.listen(
           (event) {
             final rawChunk = event.output.content;
@@ -106,6 +116,7 @@ class CancelableLangchainRunner {
     required String input,
     ChatMessage? systemMessage,
     int maxIterations = 120,
+    void Function(LanguageModelUsage usage)? onUsage,
   }) {
     final controller = StreamController<String>();
 
@@ -236,6 +247,7 @@ class CancelableLangchainRunner {
           );
 
           await completer.future;
+          if (aggregated != null) onUsage?.call(aggregated!.usage);
 
           if (aggregated == null) {
             throw StateError('Model returned no output');

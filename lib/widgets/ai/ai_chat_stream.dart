@@ -1,3 +1,4 @@
+import 'package:anx_reader/providers/current_reading.dart';
 import 'dart:async';
 
 import 'package:anx_reader/config/shared_preference_provider.dart';
@@ -168,8 +169,12 @@ class AiChatStreamState extends ConsumerState<AiChatStream> {
     });
   }
 
+  bool _thisBookOnly = false;
+
   Widget _buildHistoryDrawer(BuildContext context) {
     final historyState = ref.watch(aiHistoryProvider);
+    final reading = ref.watch(currentReadingProvider);
+    final bookId = reading.isReading ? reading.book?.id : null;
     return SafeArea(
       child: Column(
         children: [
@@ -180,9 +185,18 @@ class AiChatStreamState extends ConsumerState<AiChatStream> {
               deleteIcon: Icon(Icons.delete_sweep),
             ),
           ),
+          if (bookId != null)
+            SwitchListTile(
+              title: const Text('This book only'),
+              value: _thisBookOnly,
+              onChanged: (value) => setState(() => _thisBookOnly = value),
+            ),
           Expanded(
             child: historyState.when(
-              data: (items) {
+              data: (all) {
+                final items = _thisBookOnly && bookId != null
+                    ? all.where((e) => e.bookId == bookId).toList()
+                    : all;
                 if (items.isEmpty) {
                   return Center(
                     child: Text(L10n.of(context).noConversationTip),
@@ -242,6 +256,16 @@ class AiChatStreamState extends ConsumerState<AiChatStream> {
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.labelMedium,
                     ),
+                    if (entry.bookTitle != null)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 180),
+                        child: Text(
+                          entry.bookTitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                      ),
                     Text(
                       _formatTimestamp(entry.updatedAt),
                       style: Theme.of(context).textTheme.labelSmall,

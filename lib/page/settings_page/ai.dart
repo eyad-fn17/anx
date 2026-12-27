@@ -14,6 +14,8 @@ import 'package:anx_reader/widgets/delete_confirm.dart';
 import 'package:anx_reader/widgets/settings/settings_section.dart';
 import 'package:anx_reader/widgets/settings/settings_tile.dart';
 import 'package:anx_reader/widgets/settings/settings_title.dart';
+import 'package:anx_reader/service/journal.dart';
+import 'package:anx_reader/widgets/journal_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -266,6 +268,25 @@ class _AISettingsState extends ConsumerState<AISettings> {
         title: Text(l10n.settingsAiTools),
         tiles: [
           toolsTile,
+        ],
+      ),
+      SettingsSection(
+        title: const Text('Usage'),
+        tiles: [
+          SettingsTile.navigation(
+            title: const Text('Token usage'),
+            leading: const Icon(Icons.data_usage),
+            onPressed: (context) => showJournal(
+              context,
+              title: 'Token usage',
+              journal: Journal.aiUsage,
+              tile: (e) => ListTile(
+                title: Text('${e['id']}'),
+                subtitle: Text('${e['requests']} requests\n'
+                    '${e['input']} tokens in, ${e['output']} out'),
+              ),
+            ),
+          ),
         ],
       ),
       SettingsSection(

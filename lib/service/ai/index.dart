@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/ai/ai_usage.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -111,6 +112,7 @@ Stream<String> _generateStream({
 
           await _throttleIfNeeded();
           yield* _executeStream(
+            providerId: provider.id,
             model: model,
             pipeline: pipeline,
             sanitizedMessages: sanitizedMessages,
@@ -177,6 +179,7 @@ Stream<String> _generateStream({
 
             await _throttleIfNeeded();
             yield* _executeStream(
+              providerId: provider.id,
               model: model,
               pipeline: pipeline,
               sanitizedMessages: sanitizedMessages,
@@ -231,6 +234,7 @@ Stream<String> _generateStream({
 
   await _throttleIfNeeded();
   yield* _executeStream(
+    providerId: selectedIdentifier,
     model: model,
     pipeline: pipeline,
     sanitizedMessages: sanitizedMessages,
@@ -240,6 +244,7 @@ Stream<String> _generateStream({
 
 /// Execute the AI stream with the given model and pipeline
 Stream<String> _executeStream({
+  required String providerId,
   required BaseChatModel model,
   required LangchainPipeline pipeline,
   required List<ChatMessage> sanitizedMessages,
@@ -269,10 +274,17 @@ Stream<String> _executeStream({
       history: historyMessages,
       input: inputMessage,
       systemMessage: pipeline.systemMessage,
+      onUsage: (u) => addAiUsage(
+          providerId, u.promptTokens, u.responseTokens),
     );
   } else {
     final prompt = PromptValue.chat(sanitizedMessages);
-    stream = _runner.stream(model: model, prompt: prompt);
+    stream = _runner.stream(
+      model: model,
+      prompt: prompt,
+      onUsage: (u) => addAiUsage(
+          providerId, u.promptTokens, u.responseTokens),
+    );
   }
 
   var buffer = '';
