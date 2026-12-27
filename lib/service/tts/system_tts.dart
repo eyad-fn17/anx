@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'package:anx_reader/utils/platform_utils.dart';
 
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/page/reading_page.dart';
 import 'package:anx_reader/service/tts/base_tts.dart';
 import 'package:anx_reader/service/tts/models/tts_voice.dart';
 import 'package:anx_reader/service/tts/tts_service.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -39,12 +37,6 @@ class SystemTts extends BaseTts {
   void updateTtsState(TtsStateEnum newState) {
     ttsStateNotifier.value = newState;
   }
-
-  bool get isIOS => AnxPlatform.isIOS;
-  bool get isAndroid => AnxPlatform.isAndroid;
-  bool get isWindows => AnxPlatform.isWindows;
-  bool get isLinux => AnxPlatform.isLinux;
-  bool get isWeb => kIsWeb;
 
   @override
   double get volume => Prefs().ttsVolume;
@@ -86,22 +78,14 @@ class SystemTts extends BaseTts {
     getNextTextFunction = getNextText;
     getPrevTextFunction = getPrevText;
 
-    if (isLinux) {
-      return;
-    }
 
     await setAwaitOptions();
 
-    if (isAndroid) {
       await getDefaultEngine();
       await getDefaultVoice();
-    }
 
     flutterTts.setStartHandler(() async {
       updateTtsState(TtsStateEnum.playing);
-      if (!isAndroid) {
-        return;
-      }
       _prevVoiceText = _currentVoiceText;
       _currentVoiceText = await epubPlayerKey.currentState!.ttsPrepare();
 
@@ -111,9 +95,6 @@ class SystemTts extends BaseTts {
     });
 
     flutterTts.setCompletionHandler(() async {
-      if (!isAndroid) {
-        return;
-      }
       updateTtsState(TtsStateEnum.playing);
       if (_currentVoiceText?.isEmpty ?? true) {
         _currentVoiceText = await getNextText();
@@ -125,14 +106,9 @@ class SystemTts extends BaseTts {
   }
 
   Future<void> setAwaitOptions() async {
-    if (isLinux) {
-      return;
-    }
     await flutterTts.awaitSpeakCompletion(true);
-    if (isAndroid) {
       await flutterTts.awaitSynthCompletion(true);
       await flutterTts.setQueueMode(1);
-    }
   }
 
   Future<void> getDefaultEngine() async {
@@ -175,9 +151,6 @@ class SystemTts extends BaseTts {
 
   /// For testing a specific voice in settings (matching OnlineTts API)
   Future<void> speakWithVoice(String content, String voiceShortName) async {
-    if (isLinux) {
-      return;
-    }
     await stop();
     await flutterTts.setVolume(volume);
     await flutterTts.setSpeechRate(rate);
@@ -188,9 +161,6 @@ class SystemTts extends BaseTts {
 
   @override
   Future<void> speak({String? content}) async {
-    if (isLinux) {
-      return;
-    }
     await setAwaitOptions();
     if (content != null) {
       _currentVoiceText = content;
@@ -217,19 +187,11 @@ class SystemTts extends BaseTts {
 
     await flutterTts.speak(_currentVoiceText!);
 
-    if (!isAndroid && ttsStateNotifier.value == TtsStateEnum.playing) {
-      _currentVoiceText = await getNextTextFunction();
-      speak();
-    }
   }
 
   @override
   Future<dynamic> stop() async {
     updateTtsState(TtsStateEnum.stopped);
-    if (isLinux) {
-      _currentVoiceText = null;
-      return null;
-    }
     final result = await _ignoreMissingPlugin(() => flutterTts.stop());
     _currentVoiceText = null;
     return result;
@@ -237,10 +199,6 @@ class SystemTts extends BaseTts {
 
   @override
   Future<void> pause() async {
-    if (isLinux) {
-      updateTtsState(TtsStateEnum.paused);
-      return;
-    }
     final result = await _ignoreMissingPlugin(() => flutterTts.stop());
     if (result == 1) {
       updateTtsState(TtsStateEnum.paused);
@@ -249,14 +207,7 @@ class SystemTts extends BaseTts {
 
   @override
   Future<void> resume() async {
-    if (isLinux) {
-      return;
-    }
-    if (isAndroid) {
-      speak(content: _prevVoiceText);
-      return;
-    }
-    speak(content: _currentVoiceText);
+    speak(content: _prevVoiceText);
   }
 
   @override
@@ -296,9 +247,6 @@ class SystemTts extends BaseTts {
 
   @override
   Future<List<TtsVoice>> getVoices() async {
-    if (isLinux) {
-      return [];
-    }
     try {
       dynamic voices = await flutterTts.getVoices;
       if (voices is List) {

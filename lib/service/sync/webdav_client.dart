@@ -4,7 +4,6 @@ import 'package:anx_reader/models/remote_file.dart';
 import 'package:anx_reader/service/sync/sync_client_base.dart';
 import 'package:anx_reader/utils/get_path/get_temp_dir.dart';
 import 'package:anx_reader/utils/log/common.dart';
-import 'package:anx_reader/utils/platform_utils.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -91,7 +90,7 @@ class WebdavClient extends SyncClientBase {
       final downloadTestFile = io.File('${localProbe.path}/download.txt');
       final testContent = 'Anx Reader WebDAV Test\n'
           'Test Time: ${DateTime.now()}\n'
-          'Platform: ${AnxPlatform.type.name}\n'
+          'Platform: android\n'
           'Probe: $testDir\n';
       await localTestFile.writeAsString(testContent);
 

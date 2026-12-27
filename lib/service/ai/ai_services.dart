@@ -1,4 +1,3 @@
-import 'package:anx_reader/utils/env_var.dart';
 
 class AiServiceOption {
   const AiServiceOption({
@@ -20,17 +19,7 @@ class AiServiceOption {
 
 List<AiServiceOption> buildDefaultAiServices() {
   return [
-    !EnvVar.enableOpenAiConfig
-        ? AiServiceOption(
-            identifier: 'openai',
-            title: '通用',
-            logo: 'assets/images/commonAi.png',
-            defaultUrl:
-                'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
-            defaultApiKey: 'YOUR_API_KEY',
-            defaultModel: 'qwen-long',
-          )
-        : AiServiceOption(
+    AiServiceOption(
             identifier: 'openai',
             title: 'OpenAI',
             logo: 'assets/images/openai.png',

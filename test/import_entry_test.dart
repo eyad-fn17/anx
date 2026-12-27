@@ -62,6 +62,7 @@ void main() {
     PathProviderPlatform.instance = _Paths(library.path);
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfiNoIsolate;
+    await databaseFactory.setDatabasesPath(p.join(library.path, 'databases'));
     SharedPreferences.setMockInitialValues({'fixture-only': 'old'});
     invalidateDocumentsPathCache();
     addTearDown(() {

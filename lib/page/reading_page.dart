@@ -13,7 +13,6 @@ import 'package:anx_reader/enums/sync_direction.dart';
 import 'package:anx_reader/enums/sync_trigger.dart';
 import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/main.dart';
-import 'package:anx_reader/utils/platform_utils.dart';
 import 'package:anx_reader/models/ai_quick_prompt_chip.dart';
 import 'package:anx_reader/models/book.dart';
 import 'package:anx_reader/models/read_theme.dart';
@@ -95,7 +94,6 @@ class ReadingPageState extends ConsumerState<ReadingPage>
   @override
   void initState() {
     _readerFocusNode = FocusNode(debugLabel: 'reading_page_focus');
-    HardwareKeyboard.instance.addHandler(_globalReaderKeyHandler);
 
     // Initialize AI panel sizes from persistent storage
     _aiChatWidth = Prefs().aiPanelWidth;
@@ -157,7 +155,6 @@ class ReadingPageState extends ConsumerState<ReadingPage>
     // if (_volumeKeyListenerAttached) {
     //   unawaited(_volumeKeyBoard.removeListener());
     // }
-    HardwareKeyboard.instance.removeHandler(_globalReaderKeyHandler);
     _readerFocusNode.dispose();
     super.dispose();
   }
@@ -177,13 +174,6 @@ class ReadingPageState extends ConsumerState<ReadingPage>
     }
     // Linux CEF keeps an internal "browser focused" flag and will eat keys
     // (TOC search, Write Idea, etc.). Blur the document and clear CEF focus.
-    if (AnxPlatform.isLinux) {
-      final c = epubPlayerKey.currentState?.webViewController;
-      c?.execute(
-        "try { document.activeElement && document.activeElement.blur(); } catch (_) {}",
-      );
-      c?.setBrowserFocus(false);
-    }
   }
 
   // Future<void> _attachVolumeKeyListener() async {
@@ -211,33 +201,8 @@ class ReadingPageState extends ConsumerState<ReadingPage>
   //     epubPlayerKey.currentState?.nextPage();
   //   }
   // }
-
-  bool _isEditingText() {
-    final focus = FocusManager.instance.primaryFocus;
-    final ctx = focus?.context;
-    if (ctx == null) return false;
-    return ctx.findAncestorWidgetOfExactType<EditableText>() != null;
-  }
-
-  /// CEF steals GTK focus after clicks into the reader, so Flutter [Focus]
-  /// page-turn shortcuts stop after the first key. Handle them globally while
-  /// chrome is hidden, but never when a text field is focused (search, etc.).
-  bool _globalReaderKeyHandler(KeyEvent event) {
-    // Only needed on Linux CEF; other desktops keep focus on the Flutter view.
-    if (!AnxPlatform.isLinux) return false;
-    if (!mounted || !bottomBarOffstage) return false;
-    if (_isEditingText()) return false;
-    // When Flutter still has focus, the Focus widget handles keys.
-    if (_readerFocusNode.hasFocus) return false;
-    if (event is! KeyDownEvent) return false;
-    final result =
-        _handleReaderKeyEvent(_readerFocusNode, event, requireFocus: false);
-    return result == KeyEventResult.handled;
-  }
-
-  KeyEventResult _handleReaderKeyEvent(FocusNode node, KeyEvent event,
-      {bool requireFocus = true}) {
-    if (requireFocus && !_readerFocusNode.hasFocus) {
+  KeyEventResult _handleReaderKeyEvent(FocusNode node, KeyEvent event) {
+    if (!_readerFocusNode.hasFocus) {
       return KeyEventResult.ignored;
     }
 
@@ -266,29 +231,6 @@ class ReadingPageState extends ConsumerState<ReadingPage>
     if (logicalKey == LogicalKeyboardKey.enter) {
       showOrHideAppBarAndBottomBar(true);
       return KeyEventResult.handled;
-    }
-
-    // Handle Ctrl+[ and Ctrl+] for page turning when keyboard shortcut is enabled
-    if (Prefs().keyboardShortcutTurnPage) {
-      final isControlPressed = HardwareKeyboard.instance.isControlPressed;
-      if (isControlPressed && logicalKey == LogicalKeyboardKey.bracketLeft) {
-        epubPlayerKey.currentState?.prevPage();
-        return KeyEventResult.handled;
-      }
-      if (isControlPressed && logicalKey == LogicalKeyboardKey.bracketRight) {
-        epubPlayerKey.currentState?.nextPage();
-        return KeyEventResult.handled;
-      }
-      final bool isSimulatedCtrlLeft = event.character == '\u001b';
-      final bool isSimulatedCtrlRight = event.character == '\u001d';
-      if (isSimulatedCtrlLeft) {
-        epubPlayerKey.currentState?.prevPage();
-        return KeyEventResult.handled;
-      }
-      if (isSimulatedCtrlRight) {
-        epubPlayerKey.currentState?.nextPage();
-        return KeyEventResult.handled;
-      }
     }
 
     if (Prefs().volumeKeyTurnPage) {

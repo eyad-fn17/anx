@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:anx_reader/utils/get_path/get_cache_dir.dart';
-import 'package:anx_reader/utils/platform_utils.dart';
 
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/dao/book.dart';
@@ -10,7 +9,7 @@ import 'package:anx_reader/utils/get_path/get_base_path.dart';
 import 'package:anx_reader/utils/get_path/databases_path.dart';
 import 'package:anx_reader/utils/log/common.dart';
 import 'package:path/path.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:sqflite/sqflite.dart';
 
 // Current app database version
 const int currentDbVersion = 7;
@@ -165,37 +164,13 @@ class DBHelper {
 
   Future<Database> _openDatabase() async {
     int dbVersion = currentDbVersion;
-    switch (AnxPlatform.type) {
-      case AnxPlatformEnum.macos:
-      case AnxPlatformEnum.android:
-      case AnxPlatformEnum.ohos:
-        final databasePath = await getAnxDataBasesPath();
-        final path = join(databasePath, 'app_database.db');
-        return await openDatabase(
-          path,
-          version: dbVersion,
-          onCreate: (db, version) => onUpgradeDatabase(db, 0, version),
-          onUpgrade: onUpgradeDatabase,
-        );
-      case AnxPlatformEnum.ios:
-      case AnxPlatformEnum.windows:
-      case AnxPlatformEnum.linux:
-        sqfliteFfiInit();
-        databaseFactory = databaseFactoryFfi;
-
-        final databasePath = await getAnxDataBasesPath();
-        AnxLog.info('Database: database path: $databasePath');
-        final path = join(databasePath, 'app_database.db');
-
-        return await databaseFactory.openDatabase(
-          path,
-          options: OpenDatabaseOptions(
-            version: dbVersion,
-            onCreate: (db, version) => onUpgradeDatabase(db, 0, version),
-            onUpgrade: onUpgradeDatabase,
-          ),
-        );
-    }
+    final path = join(await getAnxDataBasesPath(), 'app_database.db');
+    return await openDatabase(
+      path,
+      version: dbVersion,
+      onCreate: (db, version) => onUpgradeDatabase(db, 0, version),
+      onUpgrade: onUpgradeDatabase,
+    );
   }
 
   static Future<void> close() => _connection.close();

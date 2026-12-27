@@ -20,7 +20,6 @@ import 'package:anx_reader/service/book.dart';
 import 'package:anx_reader/page/search/search_page.dart';
 import 'package:anx_reader/utils/get_path/get_temp_dir.dart';
 import 'package:anx_reader/utils/color/hash_color.dart';
-import 'package:anx_reader/utils/platform_utils.dart';
 import 'package:anx_reader/utils/log/common.dart';
 import 'package:anx_reader/widgets/bookshelf/book_folder.dart';
 import 'package:anx_reader/widgets/bookshelf/sync_button.dart';
@@ -29,7 +28,6 @@ import 'package:anx_reader/widgets/common/tag_chip.dart';
 import 'package:anx_reader/widgets/hint/hint_banner.dart';
 import 'package:anx_reader/widgets/common/anx_segmented_button.dart';
 import 'package:anx_reader/widgets/tips/bookshelf_tips.dart';
-import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:anx_reader/utils/toast/common.dart';
 import 'package:flutter/material.dart';
@@ -51,7 +49,6 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
     with AutomaticKeepAliveClientMixin {
   late final _scrollController = widget.controller ?? ScrollController();
   final _gridViewKey = GlobalKey();
-  bool _dragging = false;
   final GlobalKey _tagButtonKey = GlobalKey();
   final TextEditingController _editTagController = TextEditingController();
 
@@ -73,20 +70,6 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
     _editTagController.dispose();
     super.dispose();
   }
-
-  Future<File> _copyToTempFile({
-    required String sourcePath,
-    required String fileName,
-  }) async {
-    final tempDir = await getAnxTempDir();
-    final targetPath = p.join(tempDir.path, fileName);
-    final targetFile = File(targetPath);
-    if (await targetFile.exists()) {
-      await targetFile.delete();
-    }
-    return File(sourcePath).copy(targetPath);
-  }
-
   Future<void> _openBookWebsite() async {
     final file = await Navigator.of(context).push<File>(
       MaterialPageRoute(builder: (_) => const BookWebsitePage()),
@@ -113,17 +96,7 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
 
     List<PlatformFile> files = result.files;
     AnxLog.info('importBook files: ${files.toString()}');
-    List<File> fileList = [];
-    // FilePicker on Windows will return files with original path,
-    // but on Android it will return files with temporary path.
-    // So we need to save the files to the temp directory.
-    if (!AnxPlatform.isAndroid) {
-      fileList = await Future.wait(files.map((file) async {
-        return _copyToTempFile(sourcePath: file.path!, fileName: file.name);
-      }).toList());
-    } else {
-      fileList = files.map((file) => File(file.path!)).toList();
-    }
+    final fileList = files.map((file) => File(file.path!)).toList();
 
     importBookList(fileList, context, ref);
   }
@@ -497,57 +470,7 @@ class BookshelfPageState extends ConsumerState<BookshelfPage>
         buildFilterBar(),
         Expanded(
           child: BookshelfFrame(
-            child: DropTarget(
-            onDragDone: (detail) async {
-              List<File> files = [];
-              for (var file in detail.files) {
-                files.add(await _copyToTempFile(
-                  sourcePath: file.path,
-                  fileName: file.name,
-                ));
-              }
-              importBookList(files, context, ref);
-              setState(() {
-                _dragging = false;
-              });
-            },
-            onDragEntered: (detail) {
-              setState(() {
-                _dragging = true;
-              });
-            },
-            onDragExited: (detail) {
-              setState(() {
-                _dragging = false;
-              });
-            },
-            child: Stack(
-              children: [
-                buildBookshelfBody,
-                if (_dragging)
-                  Container(
-                    color: Theme.of(context).colorScheme.surface.withAlpha(90),
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            EvaIcons.arrowhead_down_outline,
-                            size: 48,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                          Text(
-                            L10n.of(context).bookshelfDragging,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+            child: buildBookshelfBody,
           ),
         ),
       ],

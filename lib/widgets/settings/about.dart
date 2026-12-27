@@ -193,16 +193,6 @@ Future<void> openAboutDialog() async {
                   },
                 ),
                 const Divider(),
-                if (EnvVar.showBeian) ...[
-                  GestureDetector(
-                    onTap: () {
-                      launchUrl(Uri.parse('https://beian.miit.gov.cn/'),
-                          mode: LaunchMode.externalApplication);
-                    },
-                    child: const Text('闽ICP备2025091402号-1A'),
-                  ),
-                  const Divider(),
-                ],
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -222,7 +212,6 @@ Future<void> openAboutDialog() async {
                           ),
                           url: 'https://github.com/Anxcye/anx-reader',
                           mode: LaunchMode.externalApplication),
-                      if (EnvVar.showTelegramLink)
                         linkIcon(
                             icon: Icon(
                               Icons.telegram,

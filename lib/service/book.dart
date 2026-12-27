@@ -11,7 +11,6 @@ import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/main.dart';
 import 'package:anx_reader/models/book.dart';
 import 'package:anx_reader/models/current_reading_state.dart';
-import 'package:anx_reader/page/home_page.dart';
 import 'package:anx_reader/page/iap_page.dart';
 import 'package:anx_reader/providers/ai_chat.dart';
 import 'package:anx_reader/providers/chapter_content_bridge.dart';
@@ -598,7 +597,6 @@ Future<void> getBookMetadata(
   );
 
   AnxHeadlessWebView webview = AnxHeadlessWebView(
-    webViewEnvironment: webViewEnvironment,
     initialUrl: importUrl,
     onLoadStop: (controller, url) async {
       controller.addJavaScriptHandler(

@@ -38,7 +38,6 @@ import 'package:anx_reader/models/reading_info.dart';
 import 'package:anx_reader/models/reading_rules.dart';
 import 'package:anx_reader/models/user_prompt.dart';
 import 'package:anx_reader/widgets/statistic/dashboard_tiles/dashboard_tile_registry.dart';
-import 'package:anx_reader/models/window_info.dart';
 import 'package:anx_reader/service/ai/tools/ai_tool_registry.dart';
 import 'package:anx_reader/service/translate/index.dart';
 import 'package:anx_reader/utils/get_current_language_code.dart';
@@ -881,30 +880,9 @@ class Prefs extends ChangeNotifier {
     }
   }
 
-  set windowInfo(WindowInfo info) {
-    prefs.setString('windowInfo', jsonEncode(info.toJson()));
-    notifyListeners();
-  }
 
-  WindowInfo get windowInfo {
-    String? windowInfoJson = prefs.getString('windowInfo');
-    if (windowInfoJson == null) {
-      return const WindowInfo(x: 0, y: 0, width: 0, height: 0);
-    }
-    return WindowInfo.fromJson(jsonDecode(windowInfoJson));
-  }
 
-  /// Custom storage path for Windows/macOS
-  String? get customStoragePath => prefs.getString('customStoragePath');
 
-  set customStoragePath(String? value) {
-    if (value == null) {
-      prefs.remove('customStoragePath');
-    } else {
-      prefs.setString('customStoragePath', value);
-    }
-    notifyListeners();
-  }
 
   void saveAiConfig(String identifier, Map<String, String> config) {
     prefs.setString('aiConfig_$identifier', jsonEncode(config));
@@ -1113,14 +1091,7 @@ class Prefs extends ChangeNotifier {
     return prefs.getBool('volumeKeyTurnPage') ?? false;
   }
 
-  set keyboardShortcutTurnPage(bool status) {
-    prefs.setBool('keyboardShortcutTurnPage', status);
-    notifyListeners();
-  }
 
-  bool get keyboardShortcutTurnPage {
-    return prefs.getBool('keyboardShortcutTurnPage') ?? false;
-  }
 
   set swapPageTurnArea(bool status) {
     prefs.setBool('swapPageTurnArea', status);

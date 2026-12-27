@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:anx_reader/config/shared_preference_provider.dart';
-import 'package:anx_reader/enums/hint_key.dart';
 import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/main.dart';
 import 'package:anx_reader/models/ai_provider.dart';
@@ -11,7 +10,6 @@ import 'package:anx_reader/providers/ai_providers.dart';
 import 'package:anx_reader/service/ai/ai_services.dart';
 import 'package:anx_reader/service/ai/ai_history.dart';
 import 'package:anx_reader/service/ai/index.dart';
-import 'package:anx_reader/utils/env_var.dart';
 import 'package:anx_reader/utils/toast/common.dart';
 import 'package:anx_reader/utils/ai_reasoning_parser.dart';
 import 'package:anx_reader/widgets/ai/model_picker_dialog.dart';
@@ -815,10 +813,7 @@ class AiChatStreamState extends ConsumerState<AiChatStream> {
       drawer: Drawer(
         child: _buildHistoryDrawer(context),
       ),
-      body: EnvVar.isAppStore &&
-              Prefs().shouldShowHint(HintKey.aiDataSharingConsent)
-          ? _buildDataSharingConsent(context)
-          : Column(
+      body: Column(
               children: [
                 Expanded(
                   child: _messageStream != null
@@ -856,61 +851,6 @@ class AiChatStreamState extends ConsumerState<AiChatStream> {
             ),
     );
   }
-
-  Widget _buildDataSharingConsent(BuildContext context) {
-    final theme = Theme.of(context);
-    final maxWidth = MediaQuery.of(context).size.width * 0.9;
-    final constrainedWidth = maxWidth > 500 ? 500.0 : maxWidth;
-
-    return Container(
-      color: theme.colorScheme.surface,
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: constrainedWidth),
-            child: FilledContainer(
-              padding: const EdgeInsets.all(24),
-              radius: 20,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.privacy_tip_outlined,
-                    size: 56,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    L10n.of(context).aiDataSharingTitle,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    L10n.of(context).aiDataSharingContent,
-                    style: theme.textTheme.bodyMedium,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 24),
-                  AnxButton(
-                    onPressed: () {
-                      Prefs().setShowHint(HintKey.aiDataSharingConsent, false);
-                      setState(() {});
-                    },
-                    child: Text(L10n.of(context).aiDataSharingAgree),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildMessageList(List<ChatMessage> messages) {
     return ListView.builder(
       controller: _scrollController,

@@ -1,5 +1,7 @@
 **English** | [简体中文](README_zh.md) | [Türkçe](README_tr.md) | [Русский](README_RU.md)
 
+> This fork is Android only.
+
 <br>
 
 <p align="center">

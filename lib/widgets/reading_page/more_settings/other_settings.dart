@@ -1,6 +1,5 @@
 import 'package:anx_reader/widgets/reading_page/reader_ambient.dart';
 import 'package:anx_reader/utils/env_var.dart';
-import 'package:anx_reader/utils/platform_utils.dart';
 
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/enums/page_turn_mode.dart';
@@ -353,32 +352,16 @@ class _OtherSettingsState extends State<OtherSettings> {
       );
     }
 
-    ListTile keyboardShortcutTurnPage() {
-      return ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text(L10n.of(context).readingPageKeyboardShortcutTurnPage),
-        subtitle:
-            Text(L10n.of(context).readingPageKeyboardShortcutTurnPageTips),
-        trailing: Switch(
-          value: Prefs().keyboardShortcutTurnPage,
-          onChanged: (bool value) => setState(() {
-            Prefs().keyboardShortcutTurnPage = value;
-          }),
-        ),
-      );
-    }
-
     return Container(
       padding: const EdgeInsets.all(8.0),
       child: Column(
         children: [
           fullScreen(),
-          if (AnxPlatform.isAndroid) keyboardTurnPage(),
+          keyboardTurnPage(),
           // if (PageTurnMode.fromCode(Prefs().pageTurnMode) ==
           //     PageTurnMode.simple)
           swapPageTurnArea(),
           showMenuOnHover(),
-          if (AnxPlatform.isDesktop) keyboardShortcutTurnPage(),
           autoAdjustReadingTheme(),
           autoTranslateSelection(),
           autoMarkSelection(),

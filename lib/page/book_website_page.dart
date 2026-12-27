@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
-import 'package:anx_reader/page/home_page.dart';
 import 'package:anx_reader/service/book.dart';
 import 'package:anx_reader/utils/get_path/get_temp_dir.dart';
 import 'package:anx_reader/utils/toast/common.dart';
@@ -156,8 +155,7 @@ class _BookWebsitePageState extends State<BookWebsitePage> {
 
     try {
       // Send the site's cookies so downloads that need a login still work.
-      final cookies = await CookieManager.instance(
-              webViewEnvironment: webViewEnvironment)
+      final cookies = await CookieManager.instance()
           .getCookies(url: url);
       final temp = await getAnxTempDir();
       final partial = File('${temp.path}/website_download');
@@ -294,7 +292,6 @@ class _BookWebsitePageState extends State<BookWebsitePage> {
                     ),
                   )
                 : InAppWebView(
-                    webViewEnvironment: webViewEnvironment,
                     initialUrlRequest: URLRequest(url: WebUri(_website)),
                     initialSettings:
                         InAppWebViewSettings(useOnDownloadStart: true),

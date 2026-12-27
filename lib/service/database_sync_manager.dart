@@ -1,5 +1,4 @@
 import 'dart:io' as io;
-import 'package:anx_reader/utils/platform_utils.dart';
 import 'package:anx_reader/dao/database.dart';
 import 'package:anx_reader/service/sync/sync_client_base.dart';
 import 'package:anx_reader/utils/get_path/get_cache_dir.dart';
@@ -8,10 +7,9 @@ import 'package:anx_reader/utils/log/common.dart';
 import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/main.dart';
 import 'package:path/path.dart';
+import 'package:sqflite/sqflite.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter/material.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-// import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Database safe sync manager
 /// Provides safe database download, validation and recovery mechanisms
@@ -34,9 +32,7 @@ class DatabaseSyncManager {
     void Function(int received, int total)? onProgress,
   }) async {
     final databasesPath = await getAnxDataBasesPath();
-    final cacheDir = AnxPlatform.isOhos
-        ? '${await getAnxDataBasesPath()}/cache'
-        : (await getAnxCacheDir()).path;
+    final cacheDir = (await getAnxCacheDir()).path;
     final localDbPath = join(databasesPath, 'app_database.db');
 
     // Generate temp file name (use timestamp to ensure uniqueness)
@@ -128,31 +124,15 @@ class DatabaseSyncManager {
       // First, ensure the database is converted from WAL mode to DELETE mode
       // This is necessary because downloaded databases may be in WAL mode
       // and SQLite can't open them properly without the WAL files
-      if (!AnxPlatform.isOhos) {
         await DBHelper.fixDatabaseHeader(dbPath);
-      }
 
-      // Initialize FFI for desktop platforms
       Database? db;
       try {
-        // Platform-specific database opening
-        if (AnxPlatform.isWindows) {
-          sqfliteFfiInit();
-          db = await databaseFactoryFfi.openDatabase(
-            dbPath,
-            options: OpenDatabaseOptions(
-              readOnly: false,
-              singleInstance: false,
-            ),
-          );
-        } else {
-          // Android/iOS
           db = await openDatabase(
             dbPath,
             readOnly: false,
             singleInstance: false,
           );
-        }
 
         // Basic integrity check
         final integrityResult = await db.rawQuery('PRAGMA integrity_check');

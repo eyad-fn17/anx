@@ -22,7 +22,6 @@ import 'package:anx_reader/models/search_result_model.dart';
 import 'package:anx_reader/models/toc_item.dart';
 import 'package:anx_reader/page/book_player/image_viewer.dart';
 import 'package:anx_reader/page/book_player/reading_info_bar.dart';
-import 'package:anx_reader/page/home_page.dart';
 import 'package:anx_reader/page/reading_page.dart';
 import 'package:anx_reader/providers/book_list.dart';
 import 'package:anx_reader/providers/book_toc.dart';
@@ -36,7 +35,6 @@ import 'package:anx_reader/service/tts/models/tts_sentence.dart';
 import 'package:anx_reader/service/tts/tts_handler.dart';
 import 'package:anx_reader/utils/coordinates_to_part.dart';
 import 'package:anx_reader/utils/js/convert_dart_color_to_js.dart';
-import 'package:anx_reader/utils/platform_utils.dart';
 import 'package:anx_reader/models/book_note.dart';
 import 'package:anx_reader/utils/log/common.dart';
 import 'package:anx_reader/utils/webView/epub_webview.dart';
@@ -53,7 +51,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class EpubPlayer extends ConsumerStatefulWidget {
@@ -110,9 +107,6 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
   static const double _scrollThreshold = 50.0;
 
   // to know anytime if we are on top of navigation stack
-  bool get _isTopOfNavigationStack =>
-      ModalRoute.of(context)?.isCurrent ?? false;
-
   void prevPage() {
     webViewController.execute('''
       if (typeof clearSelection === 'function') { clearSelection(); }
@@ -166,7 +160,6 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
   void restoreReaderFocus() {
     // CEF may still hold GTK/browser focus after a page click dismissed the
     // menu; release it so arrow keys reach Flutter again.
-    webViewController.setBrowserFocus(false);
     webViewController.execute(
       "try { window.__anxResetClickSuppress && window.__anxResetClickSuppress(); } catch (_) {}",
     );
@@ -603,13 +596,6 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
       action = PageTurningType.values[customConfig[part]];
     }
 
-    // Disable mouse/touch page turning when keyboard shortcuts are enabled
-    if (Prefs().keyboardShortcutTurnPage) {
-      // Only allow menu action, disable prev/next page turning
-      if (action == PageTurningType.prev || action == PageTurningType.next) {
-        return;
-      }
-    }
 
     switch (action) {
       case PageTurningType.prev:
@@ -922,9 +908,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
   }
 
   Future<void> onWebViewCreated(EpubWebViewController controller) async {
-    if (AnxPlatform.isAndroid) {
       await InAppWebViewController.setWebContentsDebuggingEnabled(true);
-    }
     webViewController = controller;
     setHandler(controller);
     _registerChapterContentBridge();
@@ -945,10 +929,6 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
 
   Future<void> _handlePointerEvents(PointerEvent event) async {
     if (await isFootNoteOpen() || Prefs().pageTurnStyle == PageTurn.scroll) {
-      return;
-    }
-    // Disable scroll wheel page turning when keyboard shortcuts are enabled
-    if (Prefs().keyboardShortcutTurnPage) {
       return;
     }
     if (event is PointerScrollEvent) {
@@ -1233,7 +1213,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
     );
   }
 
-  Widget buildWebviewWithIOSWorkaround(
+  Widget buildWebview(
       BuildContext context, String url, String initialCfi) {
     final generatedUrl = generateUrl(
       url,
@@ -1245,31 +1225,13 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
 
     final webView = EpubWebView(
       url: generatedUrl,
-      webViewEnvironment: webViewEnvironment,
       initialSettings: initialSettings,
       contextMenu: contextMenu,
       onWebViewCreated: onWebViewCreated,
       onConsoleMessage: webviewConsoleMessage,
     );
 
-    if (!AnxPlatform.isIOS) {
-      return SizedBox.expand(child: webView);
-    }
-
-    return SizedBox.expand(
-      child: Stack(
-        children: [
-          webView,
-          Positioned.fill(
-            child: PointerInterceptor(
-              intercepting: !_isTopOfNavigationStack,
-              debug: false,
-              child: const SizedBox.expand(),
-            ),
-          ),
-        ],
-      ),
-    );
+    return SizedBox.expand(child: webView);
   }
 
   @override
@@ -1286,7 +1248,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
         resizeToAvoidBottomInset: false,
         body: Stack(
           children: [
-            buildWebviewWithIOSWorkaround(context, url, initialCfi),
+            buildWebview(context, url, initialCfi),
             readingInfoWidget(),
             if (_dim > 0)
               Positioned.fill(

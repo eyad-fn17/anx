@@ -1,8 +1,6 @@
-import 'package:anx_reader/utils/platform_utils.dart';
 
 import 'package:in_app_purchase/in_app_purchase.dart';
 
-import 'package:anx_reader/service/iap/app_store_iap_service.dart';
 import 'package:anx_reader/service/iap/base_iap_service.dart';
 import 'package:anx_reader/service/iap/play_store_iap_service.dart';
 
@@ -68,21 +66,8 @@ class IAPService {
 
   BaseIAPService get delegate => _delegate;
 
-  static BaseIAPService _buildDelegate() {
-    if (AnxPlatform.isIOS || AnxPlatform.isMacOS) {
-      return AppStoreIAPService(
-        trialDays: kTrialDays,
-      );
-    }
-
-    if (AnxPlatform.isAndroid) {
-      return PlayStoreIAPService(
-        trialDays: kTrialDays,
-      );
-    }
-
-    return NoopIAPService(trialDays: kTrialDays);
-  }
+  static BaseIAPService _buildDelegate() =>
+      PlayStoreIAPService(trialDays: kTrialDays);
 
   Future<void> initialize() => _delegate.initialize();
 
