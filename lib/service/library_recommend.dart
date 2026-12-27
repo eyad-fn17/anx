@@ -28,64 +28,47 @@ Future<Set<String>> genresForBook(Book book) async {
   return genres;
 }
 
-/// Books matching the genres that show up most in the library.
-Future<List<OnlineBook>> recommendForLibrary(List<Book> library) async {
-  // Look up only the books that say the most, to keep requests few.
-  final ranked = [...library]..sort((a, b) =>
-      tasteWeight(b.rating, b.readingPercentage)
-          .abs()
-          .compareTo(tasteWeight(a.rating, a.readingPercentage).abs()));
+/// Suggestions for each favourite in turn, so that every one is represented.
+Future<List<OnlineBook>> recommendForLibrary(
+  List<Book> library, {
+  Future<List<OnlineBook>> Function(Book, Iterable<String>) similar =
+      recommendBooks,
+}) async {
+  double weight(Book b) => tasteWeight(b.rating, b.readingPercentage);
+  final favourites = library.where((b) => weight(b) > 0).toList()
+    ..sort((a, b) => weight(b).compareTo(weight(a)));
+  final owned = library.map((b) => b.title).toList();
+  final authors = library
+      .map((b) => searchTerms(b.title, b.author).$2.toLowerCase())
+      .where((a) => a.isNotEmpty)
+      .toSet();
 
-  final profile = <String, double>{};
-  final liked = <(Book, Set<String>, double)>[];
-  for (final book in ranked.take(10)) {
-    final genres = await genresForBook(book);
-    final weight = tasteWeight(book.rating, book.readingPercentage);
-    for (final genre in genres) {
-      profile[genre] = (profile[genre] ?? 0) + weight * genreWeight(genre);
+  final perBook = <(String, List<OnlineBook>)>[];
+  var failures = 0;
+  for (final book in favourites.take(6)) {
+    try {
+      final picks = (await similar(book, owned))
+          .where((o) => !authors.any(o.author.toLowerCase().contains))
+          .toList();
+      if (picks.isNotEmpty) perBook.add((book.title, picks));
+    } catch (_) {
+      failures++;
     }
-    if (weight > 0) liked.add((book, genres, weight));
   }
-  liked.sort((a, b) => b.$3.compareTo(a.$3));
+  if (perBook.isEmpty && failures > 0) throw Exception('Lookups failed');
 
-  final top = profile.keys.where((g) => profile[g]! > 0).toList()
-    ..sort((a, b) => profile[b]!.compareTo(profile[a]!));
-  if (top.isEmpty) return const [];
-
-  final found = <OnlineBook>[
-    for (final genre in top.take(3))
-      ...await searchOpenLibrary(
-          {'q': 'subject:"$genre"', 'sort': 'readinglog'},
-          limit: 40),
-  ];
-
-  final titles = library.map((b) => b.title.toLowerCase()).toSet();
-  final authors = library.map((b) => knownAuthor(b.author).toLowerCase()).toSet();
-  final score = <OnlineBook, double>{};
-  for (final other in found) {
-    if (authors.contains(other.author.toLowerCase())) continue;
-    if (!titles.add(other.title.toLowerCase())) continue;
-    final genres = genresOf(other.subjects);
-    // At least one telling genre in common, and no comics for prose readers.
-    if (!genres.any((g) => genreWeight(g) > 0.5 && top.take(3).contains(g))) {
-      continue;
-    }
-    if (isComic(other.subjects) && !top.contains('comics')) continue;
-    score[other] = genres.fold(0, (sum, g) => sum + (profile[g] ?? 0));
-    for (final (book, liking, _) in liked) {
-      final common = liking.intersection(genres);
-      if (common.isNotEmpty) {
-        other.shared = ['Because of ${book.title}', ...common.take(2)];
-        break;
+  final seen = <String>{};
+  final result = <OnlineBook>[];
+  for (var round = 0;
+      result.length < 30 && perBook.any((e) => round < e.$2.length);
+      round++) {
+    for (final (title, picks) in perBook) {
+      if (round >= picks.length) continue;
+      final pick = picks[round];
+      if (seen.add(pick.title.toLowerCase())) {
+        result.add(pick..shared = ['Because of $title', ...pick.shared.take(2)]);
       }
     }
   }
-
-  final result = score.keys.where((b) => score[b]! > 0).toList()
-    ..sort((a, b) => score[b]!.compareTo(score[a]!));
-  final used = <String>{};
-  return result
-      .where((b) => used.add(b.author.toLowerCase()))
-      .take(20)
-      .toList();
+  return result;
 }

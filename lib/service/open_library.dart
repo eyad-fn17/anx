@@ -143,14 +143,38 @@ Set<String> _authors(String names) => names
     .where((name) => name.isNotEmpty)
     .toSet();
 
+/// Title and author without the clutter that file names leave behind.
+(String, String) searchTerms(String title, String author) {
+  var who = knownAuthor(author).split(RegExp(r'[;&]| and ')).first.trim();
+  final names = who.split(',').map((n) => n.trim()).toList();
+  if (names.length > 1) {
+    // "Last, First" is turned around; otherwise it is a list of authors.
+    who = names.length == 2 && !names[0].contains(' ')
+        ? '${names[1]} ${names[0]}'
+        : names[0];
+  }
+  var what = title
+      .replaceAll('_', ' ')
+      .replaceAll(
+          RegExp(r'\.(epub|pdf|mobi|azw3|txt)$', caseSensitive: false), '')
+      .replaceAll(RegExp(r'[(\[].*?[)\]]'), ' ');
+  final pieces = what.split(' - ').where((p) => p.trim().isNotEmpty).toList();
+  if (pieces.length > 1) {
+    final surname = who.split(' ').last.toLowerCase();
+    what = pieces.firstWhere(
+        (p) => surname.isEmpty || !p.toLowerCase().contains(surname),
+        orElse: () => pieces.first);
+  }
+  what = what.split(':').first.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return (what.isEmpty ? title.trim() : what, who);
+}
+
 /// Books by other authors in the same genres, best matches first.
 Future<List<OnlineBook>> recommendBooks(
   Book book,
   Iterable<String> ownedTitles,
 ) async {
-  final author = knownAuthor(book.author);
-  // Subtitles and series notes make the title search miss.
-  final title = book.title.split(RegExp(r'[:(\[]')).first.trim();
+  final (title, author) = searchTerms(book.title, book.author);
 
   var matches = await searchOpenLibrary({
     'title': title,
@@ -160,13 +184,22 @@ Future<List<OnlineBook>> recommendBooks(
     matches = await searchOpenLibrary({'title': title}, limit: 5);
   }
   if (matches.isEmpty) return const [];
-  final source = matches.reduce(
-      (a, b) => b.subjects.length > a.subjects.length ? b : a);
-  final genres = genresOf(source.subjects);
+  // Editions are tagged unevenly, so pool those by the same author.
+  final surname = author.split(' ').last.toLowerCase();
+  var same = matches
+      .where((m) => m.author.toLowerCase().contains(surname))
+      .toList();
+  if (same.isEmpty) same = matches;
+  final source = same.first;
+  final subjects = [for (final match in same) ...match.subjects];
+  final genres = genresOf(subjects);
   // Broad genres alone ("friendship", "adventure") say too little.
   final distinctive = genres.where((g) => !_broad.contains(g)).length;
-  if (distinctive == 0) return const [];
-  final comic = _isComic(source.subjects);
+  if (genres.isEmpty) return const [];
+  final comic = _isComic(subjects);
+  final required = distinctive > 1 ? 2 : 1;
+  int closeness(OnlineBook b) =>
+      b.shared.where((g) => !_broad.contains(g)).length;
 
   final top = genres.take(3).toList();
   final queries = [
@@ -191,8 +224,10 @@ Future<List<OnlineBook>> recommendBooks(
     if (_authors(other.author).any(excluded.contains)) continue;
     other.shared = genresOf(other.subjects).where(genres.contains).toList();
     if (_isComic(other.subjects) != comic) continue;
-    final close = other.shared.where((g) => !_broad.contains(g)).length;
-    if (close < (distinctive > 1 ? 2 : 1)) continue;
+    // Weaker matches are kept, but sorted after the close ones.
+    if (distinctive > 0 ? closeness(other) == 0 : other.shared.isEmpty) {
+      continue;
+    }
     if (titles.add(other.title.toLowerCase())) candidates.add(other);
   }
   // Ties keep the search order, which is by popularity.
@@ -200,6 +235,9 @@ Future<List<OnlineBook>> recommendBooks(
     for (var i = 0; i < candidates.length; i++) candidates[i]: i,
   };
   candidates.sort((a, b) {
+    final strongA = closeness(a) >= required ? 1 : 0;
+    final strongB = closeness(b) >= required ? 1 : 0;
+    if (strongA != strongB) return strongB - strongA;
     final byScore = _score(b.shared).compareTo(_score(a.shared));
     return byScore != 0 ? byScore : order[a]!.compareTo(order[b]!);
   });

@@ -11,7 +11,22 @@ String get hardcoverToken => Prefs().prefs.getString('hardcoverToken') ?? '';
 Future<void> saveHardcoverToken(String token) => Prefs().prefs.setString(
     'hardcoverToken', token.replaceFirst(RegExp(r'^\s*Bearer\s+'), '').trim());
 
+// Waits and tries again when Hardcover says there were too many requests.
 Future<Map<String, dynamic>> _query(
+  String query,
+  Map<String, dynamic> variables, [
+  int attempt = 0,
+]) async {
+  try {
+    return await _send(query, variables);
+  } on DioException catch (e) {
+    if (e.response?.statusCode != 429 || attempt >= 3) rethrow;
+    await Future<void>.delayed(const Duration(seconds: 4));
+    return _query(query, variables, attempt + 1);
+  }
+}
+
+Future<Map<String, dynamic>> _send(
   String query,
   Map<String, dynamic> variables,
 ) async {
@@ -33,29 +48,45 @@ Future<Map<String, dynamic>> _query(
   return data;
 }
 
-Future<int?> _findId(Book book) async {
-  final title = book.title.split(RegExp(r'[:(\[]')).first.trim();
-  final data = await _query(
-    r'query($q: String!) { search(query: $q, query_type: "Book", per_page: 1) { ids } }',
-    {'q': '$title ${knownAuthor(book.author)}'.trim()},
-  );
-  final ids = data['search']?['ids'] as List?;
-  return ids == null || ids.isEmpty ? null : int.tryParse('${ids.first}');
-}
+/// The Hardcover entry for a book, preferring one that has similar books:
+/// duplicates and new editions often have none.
+Future<({int id, List<int> similar})?> _match(Book book) async {
+  final (title, author) = searchTerms(book.title, book.author);
+  final surname = author.split(' ').last.toLowerCase();
+  ({int id, List<int> similar})? fallback;
 
-/// For each book id, the ids Hardcover ranks as most similar.
-Future<Map<int, List<int>>> _similarIds(List<int> ids) async {
-  final data = await _query(
-    r'query($ids: [Int!]!) { books(where: {id: {_in: $ids}}) { id cached_similar_book_ids } }',
-    {'ids': ids},
-  );
-  return {
-    for (final book in data['books'] as List)
-      book['id'] as int: [
-        for (final id in (book['cached_similar_book_ids'] as List?) ?? const [])
+  // With the author first, then by title alone in case the name differs.
+  for (final q in {'$title $author'.trim(), title}) {
+    final search = await _query(
+      r'query($q: String!) { search(query: $q, query_type: "Book", per_page: 8) { ids } }',
+      {'q': q},
+    );
+    final ids = [
+      for (final id in (search['search']?['ids'] as List?) ?? const [])
+        if (int.tryParse('$id') case final int value) value,
+    ];
+    if (ids.isEmpty) continue;
+    final data = await _query(
+      r'query($ids: [Int!]!) { books(where: {id: {_in: $ids}}) { id title users_count cached_contributors cached_similar_book_ids } }',
+      {'ids': ids},
+    );
+    final rows = (data['books'] as List)
+        .where((b) => surname.isNotEmpty
+            ? '${b['cached_contributors']}'.toLowerCase().contains(surname)
+            : '${b['title']}'.toLowerCase().contains(title.toLowerCase()))
+        .toList()
+      ..sort((a, b) => ((b['users_count'] as int?) ?? 0)
+          .compareTo((a['users_count'] as int?) ?? 0));
+    for (final row in rows) {
+      final similar = [
+        for (final id in (row['cached_similar_book_ids'] as List?) ?? const [])
           if (id is int) id,
-      ],
-  };
+      ];
+      if (similar.isNotEmpty) return (id: row['id'] as int, similar: similar);
+      fallback ??= (id: row['id'] as int, similar: const <int>[]);
+    }
+  }
+  return fallback;
 }
 
 const _comicCategories = {4, 10};
@@ -109,68 +140,38 @@ Future<List<OnlineBook>> hardcoverSimilar(
   Book book,
   Iterable<String> ownedTitles,
 ) async {
-  final id = await _findId(book);
-  if (id == null) return const [];
-  final similar = (await _similarIds([id]))[id] ?? const [];
-  final results = await _details([id, ...similar.take(60)]);
-  if (results.isEmpty) return const [];
-
-  final wantComics = _comicCategories.contains(results.first.$2);
-  final titles = {
-    book.title.toLowerCase(),
-    results.first.$1.title.toLowerCase(),
-    ...ownedTitles.map((t) => t.toLowerCase()),
-  };
-  return [
-    for (final (other, category) in results.skip(1))
-      if (_comicCategories.contains(category) == wantComics &&
-          !_sameAuthor(book.author, other.author) &&
-          titles.add(other.title.toLowerCase()))
-        other,
-  ].take(25).toList();
-}
-
-/// Books that rank as similar to several of the reader's favourites.
-Future<List<OnlineBook>> hardcoverForLibrary(List<Book> library) async {
-  double weight(Book b) => tasteWeight(b.rating, b.readingPercentage);
-  final favourites = library.where((b) => weight(b) > 0).toList()
-    ..sort((a, b) => weight(b).compareTo(weight(a)));
-
-  final found = <int, Book>{};
-  for (final book in favourites.take(5)) {
-    final id = await _findId(book);
-    if (id != null) found[id] = book;
-  }
-  if (found.isEmpty) return const [];
-
-  final score = <int, double>{};
-  final because = <int, String>{};
-  final similar = await _similarIds(found.keys.toList());
-  for (final entry in similar.entries) {
-    final source = found[entry.key]!;
-    for (var rank = 0; rank < entry.value.length; rank++) {
-      final id = entry.value[rank];
-      score[id] = (score[id] ?? 0) +
-          weight(source) * (1 - rank / entry.value.length);
-      because.putIfAbsent(id, () => source.title);
+  final owned = ownedTitles.toList();
+  final match = await _match(book);
+  if (match != null && match.similar.isNotEmpty) {
+    final results = await _details([match.id, ...match.similar.take(60)]);
+    if (results.isNotEmpty) {
+      final wantComics = _comicCategories.contains(results.first.$2);
+      final titles = {
+        book.title.toLowerCase(),
+        results.first.$1.title.toLowerCase(),
+        ...owned.map((t) => t.toLowerCase()),
+      };
+      final picks = [
+        for (final (other, category) in results.skip(1))
+          if (_comicCategories.contains(category) == wantComics &&
+              !_sameAuthor(searchTerms(book.title, book.author).$2,
+                  other.author) &&
+              titles.add(other.title.toLowerCase()))
+            other,
+      ].take(25).toList();
+      if (picks.isNotEmpty) return picks;
     }
   }
-  final best = score.keys.where((id) => !found.containsKey(id)).toList()
-    ..sort((a, b) => score[b]!.compareTo(score[a]!));
-
-  final titles = library.map((b) => b.title.toLowerCase()).toSet();
+  // Nothing ranked for this one, so fall back to shared genres.
   return [
-    for (final (book, category) in await _details(best.take(60).toList()))
-      if (!_comicCategories.contains(category) &&
-          !library.any((b) => _sameAuthor(b.author, book.author)) &&
-          titles.add(book.title.toLowerCase()))
-        book
-          ..shared = [
-            'Because of ${because[int.parse(book.key.substring(2))]}',
-            ...book.shared.take(2),
-          ],
-  ].take(25).toList();
+    for (final guess in await recommendBooks(book, owned))
+      guess..shared = ['Genre match', ...guess.shared.take(2)],
+  ];
 }
+
+/// Books that are similar to the reader's favourites.
+Future<List<OnlineBook>> hardcoverForLibrary(List<Book> library) =>
+    recommendForLibrary(library, similar: hardcoverSimilar);
 
 // Series lookups run over a whole library, so stay under the rate limit.
 Future<Map<String, dynamic>> _paced(

@@ -224,7 +224,7 @@ class _RecommendationsState extends State<_Recommendations> {
                   itemBuilder: (context, i) =>
                       RecommendationTile(key: ValueKey(books[i].key), book: books[i]),
                 ),
-                empty: 'No close matches found for this book.',
+                empty: 'Nothing found. Check the title and author under Edit.',
               ),
             ),
           ],
