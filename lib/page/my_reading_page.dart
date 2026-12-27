@@ -9,6 +9,8 @@ import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/dao/reading_time.dart';
 import 'package:anx_reader/service/my_lists.dart';
 import 'package:anx_reader/widgets/book_detail/discover_sheets.dart';
+import 'package:anx_reader/service/journal.dart';
+import 'package:anx_reader/widgets/journal_dialog.dart';
 import 'package:flutter/material.dart';
 
 /// Daily goal, saved words and books to read later.
@@ -191,6 +193,21 @@ class _MyReadingPageState extends ConsumerState<MyReadingPage> {
           appBar: AppBar(
             title: const Text('My reading'),
             actions: [
+              IconButton(
+                tooltip: 'Reading sessions',
+                icon: const Icon(Icons.history),
+                onPressed: () => showJournal(
+                  context,
+                  title: 'Reading sessions',
+                  journal: Journal.sessions,
+                  tile: (e) => ListTile(
+                    title: Text('${e['title']}'),
+                    subtitle: Text(journalTime(e['start'])),
+                    trailing:
+                        Text('${((e['seconds'] as int) / 60).ceil()} min'),
+                  ),
+                ),
+              ),
               TextButton.icon(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const YearInBooksPage()),

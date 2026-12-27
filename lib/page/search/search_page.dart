@@ -10,6 +10,8 @@ import 'package:anx_reader/utils/error_handler.dart';
 import 'package:anx_reader/widgets/book_notes/book_note_tile.dart';
 import 'package:anx_reader/widgets/bookshelf/book_item.dart';
 import 'package:anx_reader/widgets/common/container/filled_container.dart';
+import 'package:anx_reader/service/journal.dart';
+import 'package:anx_reader/utils/toast/common.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -40,8 +42,45 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     });
   }
 
+  void _remember(String value) {
+    final q = value.trim();
+    if (q.isNotEmpty) Journal.searches.add({'q': q}, unique: 'q');
+  }
+
+  void _run(String value) {
+    _controller.text = value;
+    _debounce?.cancel();
+    ref.read(searchQueryProvider.notifier).state = value;
+  }
+
+  Widget _chips(String title, Journal journal) {
+    final items = journal.read();
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final e in items)
+              InputChip(
+                label: Text('${e['q']}'),
+                onPressed: () => _run('${e['q']}'),
+                onDeleted: () async {
+                  await journal.remove('q', e['q']);
+                  if (mounted) setState(() {});
+                },
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   void dispose() {
+    _remember(_controller.text);
     _debounce?.cancel();
     _controller.dispose();
     _focusNode.dispose();
@@ -78,9 +117,25 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             prefixIcon: const Icon(Icons.search),
             suffixIcon: _controller.text.isEmpty
                 ? null
-                : IconButton(
-                    icon: const Icon(Icons.clear),
-                    onPressed: _clearQuery,
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Save search',
+                        icon: const Icon(Icons.bookmark_add_outlined),
+                        onPressed: () async {
+                          final q = _controller.text.trim();
+                          if (q.isEmpty) return;
+                          await Journal.savedSearches
+                              .add({'q': q}, unique: 'q');
+                          AnxToast.show('Search saved');
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.clear),
+                        onPressed: _clearQuery,
+                      ),
+                    ],
                   ),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(32)),
             contentPadding: const EdgeInsets.symmetric(horizontal: 12),
@@ -88,6 +143,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           textInputAction: TextInputAction.search,
           onChanged: _onQueryChanged,
           onSubmitted: (value) {
+            _remember(value);
             _debounce?.cancel();
             ref.read(searchQueryProvider.notifier).state = value;
           },
@@ -100,10 +156,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       body: asyncResult.when(
         data: (result) {
           if (query.trim().isEmpty) {
-            return Center(
-              child: Text(
-                L10n.of(context).startTypingToSearch,
-              ),
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _chips('Saved', Journal.savedSearches),
+                _chips('Recent', Journal.searches),
+                const SizedBox(height: 24),
+                Center(child: Text(L10n.of(context).startTypingToSearch)),
+              ],
             );
           }
           return SingleChildScrollView(

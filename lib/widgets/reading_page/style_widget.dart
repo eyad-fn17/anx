@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/journal.dart';
 import 'dart:io';
 
 import 'package:anx_reader/config/shared_preference_provider.dart';
@@ -93,6 +94,84 @@ class StyleWidgetState extends State<StyleWidget> {
   BookStyle bookStyle = Prefs().bookStyle;
   int? currentThemeId = Prefs().readTheme.id;
 
+  Future<void> showPresets() async {
+    final name = TextEditingController();
+    await showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: const Text('Reading presets'),
+          content: SizedBox(
+            width: 400,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final preset in Journal.presets.read())
+                  ListTile(
+                    title: Text('${preset['name']}'),
+                    onTap: () {
+                      applyPreset(preset);
+                      Navigator.pop(context);
+                    },
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        await Journal.presets.remove('name', preset['name']);
+                        refresh(() {});
+                      },
+                    ),
+                  ),
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(
+                    labelText: 'Save current settings as',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (name.text.trim().isEmpty) return;
+                await Journal.presets.add({
+                  'name': name.text.trim(),
+                  'style': Prefs().bookStyle.toJson(),
+                  'theme': Prefs().readTheme.toJson(),
+                  'font': Prefs().font.toJson(),
+                }, unique: 'name');
+                refresh(name.clear);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    name.dispose();
+  }
+
+  void applyPreset(Map<String, dynamic> preset) {
+    final style = BookStyle.fromJson(preset['style'] as String);
+    final theme = ReadTheme.fromJson(preset['theme'] as String);
+    final font = FontModel.fromJson(preset['font'] as String);
+    Prefs().saveBookStyleToPrefs(style);
+    Prefs().saveReadThemeToPrefs(theme);
+    Prefs().font = font;
+    final player = widget.epubPlayerKey.currentState!;
+    player.changeStyle(style);
+    player.changeTheme(theme);
+    player.changeFont(font);
+    setState(() {
+      bookStyle = style;
+      currentThemeId = theme.id;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -107,6 +186,11 @@ class StyleWidgetState extends State<StyleWidget> {
           Row(
             children: [
               Expanded(child: themeSelector()),
+              IconButton(
+                tooltip: 'Reading presets',
+                icon: const Icon(Icons.tune),
+                onPressed: showPresets,
+              ),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 10),

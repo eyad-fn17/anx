@@ -35,6 +35,7 @@ import 'package:anx_reader/widgets/reading_page/style_widget.dart';
 import 'package:anx_reader/widgets/reading_page/toc_widget.dart';
 import 'package:anx_reader/widgets/common/axis_flex.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:anx_reader/service/journal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 // import 'package:flutter/foundation.dart'
@@ -135,9 +136,20 @@ class ReadingPageState extends ConsumerState<ReadingPage>
     super.initState();
   }
 
+  void _logSession(int seconds) {
+    if (seconds <= 5) return;
+    Journal.sessions.add({
+      'title': _book.title,
+      'start': (_sessionStart ??
+              DateTime.now().subtract(Duration(seconds: seconds)))
+          .toIso8601String(),
+      'seconds': seconds,
+    });
+  }
+
   @override
   void dispose() {
-    Sync().syncData(SyncDirection.upload, ref, trigger: SyncTrigger.auto);
+    Sync().syncData(SyncDirection.both, ref, trigger: SyncTrigger.auto);
     _readTimeWatch.stop();
     _awakeTimer?.cancel();
     WakelockPlus.disable();
@@ -150,6 +162,7 @@ class ReadingPageState extends ConsumerState<ReadingPage>
       ),
       startedAt: _sessionStart,
     );
+    _logSession(_readTimeWatch.elapsed.inSeconds);
     _sessionStart = null;
     audioHandler.stop();
     // if (_volumeKeyListenerAttached) {
@@ -270,6 +283,7 @@ class ReadingPageState extends ConsumerState<ReadingPage>
           final elapsedSeconds = _readTimeWatch.elapsed.inSeconds;
           if (elapsedSeconds > 5) {
             epubPlayerKey.currentState?.saveReadingProgress();
+            _logSession(elapsedSeconds);
             readingTimeDao.insertReadingTime(
               ReadingTime(
                 bookId: _book.id,

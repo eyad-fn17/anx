@@ -10,6 +10,7 @@ import 'package:anx_reader/models/sync_state_model.dart';
 import 'package:anx_reader/providers/book_list.dart';
 import 'package:anx_reader/providers/sync_status.dart';
 import 'package:anx_reader/providers/tb_groups.dart';
+import 'package:anx_reader/service/journal.dart';
 import 'package:anx_reader/service/sync/sync_plan.dart';
 import 'package:anx_reader/service/sync/sync_client_factory.dart';
 import 'package:anx_reader/service/sync/sync_client_base.dart';
@@ -306,6 +307,14 @@ class Sync extends _$Sync {
     // Hold this across planning, dialogs and publication. Shared progress
     // state can briefly report false during transfer callbacks.
     _syncInProgress = true;
+    String? planned;
+    Future<void> record(String? error) => Journal.sync.add({
+          'time': DateTime.now().toIso8601String(),
+          'direction': planned,
+          'error': error == null || error.length <= 200
+              ? error
+              : error.substring(0, 200),
+        });
     try {
       await client.ping();
       await _createAnxDir();
@@ -313,13 +322,19 @@ class Sync extends _$Sync {
 
       final plan = await _planDatabaseSync(client, direction);
       if (plan == null) return;
+      planned = plan.direction == SyncDirection.both
+          ? 'files only'
+          : plan.direction.name;
 
       changeState(state.copyWith(isSyncing: true));
       if (Prefs().syncCompletedToast) {
         AnxToast.show(L10n.of(navigatorKey.currentContext!).webdavSyncing);
       }
 
-      if (!await _syncDatabase(client, plan.direction, plan.remote)) return;
+      if (!await _syncDatabase(client, plan.direction, plan.remote)) {
+        await record('Database was not synced');
+        return;
+      }
 
       if (await isCurrentEmpty()) {
         await _showSyncAbortedDialog();
@@ -343,12 +358,15 @@ class Sync extends _$Sync {
         AnxLog.info('Failed to refresh book list: $e');
       }
 
+      await record(null);
+
       // Backup cleanup is now handled by DatabaseSyncManager
 
       if (Prefs().syncCompletedToast) {
         AnxToast.show(L10n.of(navigatorKey.currentContext!).webdavSyncComplete);
       }
     } catch (e, s) {
+      await record(e.toString());
       if (e is DioException && e.type == DioExceptionType.connectionError) {
         AnxToast.show('Sync connection failed, check your network');
         AnxLog.severe('Sync connection failed, connection error\n$e, $s');

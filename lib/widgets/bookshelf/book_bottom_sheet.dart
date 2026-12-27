@@ -264,7 +264,7 @@ class BookBottomSheet extends ConsumerWidget {
         ref.read(bookListProvider.notifier).refresh();
 
         if (Prefs().webdavStatus) {
-          ref.read(syncProvider.notifier).syncData(SyncDirection.upload, ref);
+          ref.read(syncProvider.notifier).syncData(SyncDirection.both, ref);
         }
       } catch (e) {
         AnxToast.show(

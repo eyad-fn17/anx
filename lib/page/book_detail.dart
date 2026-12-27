@@ -109,7 +109,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
     setState(() {
       widget.book.coverPath = newPath;
       bookDao.updateBook(widget.book);
-      Sync().syncData(SyncDirection.upload, ref,
+      Sync().syncData(SyncDirection.both, ref,
           trigger: SyncTrigger.auto);
       ref.read(bookListProvider.notifier).refresh();
     });
@@ -133,7 +133,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
     await logFinished(widget.book.title);
     if (!mounted) return;
     setState(() {});
-    Sync().syncData(SyncDirection.upload, ref, trigger: SyncTrigger.auto);
+    Sync().syncData(SyncDirection.both, ref, trigger: SyncTrigger.auto);
     ref.read(bookListProvider.notifier).refresh();
   }
 
@@ -188,7 +188,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
   void _toggleEdit() {
     if (isEditing) {
       bookDao.updateBook(widget.book);
-      Sync().syncData(SyncDirection.upload, ref, trigger: SyncTrigger.manual);
+      Sync().syncData(SyncDirection.both, ref, trigger: SyncTrigger.manual);
       ref.read(bookListProvider.notifier).refresh();
     }
     setState(() => isEditing = !isEditing);

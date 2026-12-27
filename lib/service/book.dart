@@ -391,7 +391,7 @@ void _showImportDialog(
                         finished = true;
                       });
                       ref.read(syncProvider.notifier).syncData(
-                          SyncDirection.upload, ref,
+                          SyncDirection.both, ref,
                           trigger: SyncTrigger.auto);
                     },
                     child: Text(finished

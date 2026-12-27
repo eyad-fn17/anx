@@ -23,6 +23,8 @@ import 'package:anx_reader/widgets/settings/webdav_switch.dart';
 import 'package:archive/archive_io.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:anx_reader/service/journal.dart';
+import 'package:anx_reader/widgets/journal_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -115,6 +117,24 @@ class _SyncSettingState extends ConsumerState<SyncSetting> {
                     Prefs().autoSync = value;
                   });
                 }),
+            SettingsTile.navigation(
+                title: const Text('Sync history'),
+                leading: const Icon(Icons.history),
+                onPressed: (context) => showJournal(
+                      context,
+                      title: 'Sync history',
+                      journal: Journal.sync,
+                      tile: (e) => ListTile(
+                        leading: Icon(e['error'] == null
+                            ? Icons.check_circle_outline
+                            : Icons.error_outline),
+                        title: Text('${e['direction'] ?? 'connect'}'),
+                        subtitle: Text([
+                          journalTime(e['time']),
+                          if (e['error'] != null) e['error'],
+                        ].join('\n')),
+                      ),
+                    )),
             SettingsTile.navigation(
                 title: Text(L10n.of(context).restoreBackup),
                 leading: const Icon(Icons.restore),
