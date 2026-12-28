@@ -197,9 +197,32 @@ class _SyncSettingState extends ConsumerState<SyncSetting> {
     AnxLog.info('exportData: start');
     if (!mounted) return;
 
+    final includeSecrets = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Include passwords and API keys?'),
+        content: const Text(
+          'They are stored as plain text. Anyone with the backup file can '
+          'read them.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Include'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Leave out'),
+          ),
+        ],
+      ),
+    );
+    if (includeSecrets == null || !context.mounted) return;
+
     _showDataDialog(L10n.of(context).exporting);
 
-    final File prefsBackupFile = await _createPrefsBackupFile();
+    final File prefsBackupFile =
+        await _createPrefsBackupFile(includeSecrets: includeSecrets);
 
     RootIsolateToken token = RootIsolateToken.instance!;
     final zipPath = await compute(createZipFile, {
@@ -349,10 +372,11 @@ Future<String> createZipFile(Map<String, dynamic> params) async {
   return zipPath;
 }
 
-Future<File> _createPrefsBackupFile() async {
+Future<File> _createPrefsBackupFile({bool includeSecrets = false}) async {
   final Directory tempDir = await getAnxTempDir();
   final File backupFile = File('${tempDir.path}/$_prefsBackupFileName');
-  final Map<String, dynamic> prefsMap = await Prefs().buildPrefsBackupMap();
+  final Map<String, dynamic> prefsMap = await Prefs()
+      .buildPrefsBackupMap(includeSecrets: includeSecrets);
   await backupFile.writeAsString(jsonEncode(prefsMap));
   return backupFile;
 }

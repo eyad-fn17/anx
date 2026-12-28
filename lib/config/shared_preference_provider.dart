@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/backup_secrets.dart';
 import 'dart:convert';
 import 'dart:core';
 
@@ -83,7 +84,9 @@ class Prefs extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<Map<String, dynamic>> buildPrefsBackupMap() async {
+  Future<Map<String, dynamic>> buildPrefsBackupMap({
+    bool includeSecrets = false,
+  }) async {
     Map<String, Object?>? encodePrefsBackupEntry(Object? value) {
       if (value is bool) {
         return <String, Object?>{
@@ -129,7 +132,10 @@ class Prefs extends ChangeNotifier {
     for (final String key in prefs.getKeys()) {
       // Secrets stay out of backup files.
       if (key == 'hardcoverToken') continue;
-      final Object? value = prefs.get(key);
+      Object? value = prefs.get(key);
+      if (!includeSecrets && value is String && holdsSecrets(key)) {
+        value = stripSecrets(value);
+      }
       final Map<String, Object?>? encoded = encodePrefsBackupEntry(value);
       if (encoded != null) {
         backup[key] = encoded;
@@ -160,7 +166,14 @@ class Prefs extends ChangeNotifier {
           if (value is num) await prefs.setDouble(key, value.toDouble());
           break;
         case 'string':
-          if (value is String) await prefs.setString(key, value);
+          if (value is String) {
+            await prefs.setString(
+              key,
+              holdsSecrets(key)
+                  ? restoreSecrets(value, prefs.getString(key))
+                  : value,
+            );
+          }
           break;
         case 'stringList':
           if (value is List) {
