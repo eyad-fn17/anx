@@ -10,7 +10,6 @@ class Journal {
   static const aiConsent = Journal('aiConsent');
   static const bookPresets = Journal('bookPresets', limit: 1000);
   static const globalStyle = Journal('globalStyle', limit: 1);
-  static const catalogs = Journal('opdsCatalogs', limit: 30);
   static const pronunciations = Journal('pronunciations', limit: 500);
   static const aiUsage = Journal('aiUsage');
   static const sync = Journal('syncHistory');
