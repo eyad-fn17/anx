@@ -671,6 +671,10 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
             writingMode =
                 WritingModeEnum.fromCode(location['writingMode'] ?? '');
           });
+          if (ttsStopAfterChapter != null &&
+              chapterHref != ttsStopAfterChapter) {
+            TtsHandler().stop();
+          }
           ref.read(currentReadingProvider.notifier).update(
                 cfi: cfi,
                 percentage: percentage,

@@ -17,6 +17,9 @@ class _Year {
   final List<Book> read;
 }
 
+Future<int> booksFinishedIn(int year) async =>
+    (await _loadYear(year)).finished.length;
+
 Future<_Year> _loadYear(int year) async {
   final rows = await readingTimeDao.selectDailyByBook();
   final books = await bookDao.selectAllBooks();

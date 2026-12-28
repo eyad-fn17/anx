@@ -300,6 +300,15 @@ class _TtsWidgetState extends State<TtsWidget> {
               buttons(),
               const Divider(),
               stopTimerWidget(),
+              SwitchListTile(
+                title: const Text('Stop at end of chapter'),
+                value: ttsStopAfterChapter != null,
+                onChanged: (on) => setState(() {
+                  ttsStopAfterChapter = on
+                      ? widget.epubPlayerKey.currentState!.chapterHref
+                      : null;
+                }),
+              ),
               sliders(),
             ],
           ),

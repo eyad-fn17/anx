@@ -6,6 +6,9 @@ import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
 
+/// When set, reading aloud stops on leaving this chapter.
+String? ttsStopAfterChapter;
+
 class TtsHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   final TtsFactory _ttsFactory = TtsFactory();
 
@@ -139,6 +142,7 @@ class TtsHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> stop() async {
+    ttsStopAfterChapter = null;
     playbackState.add(playbackState.value.copyWith(
       controls: [],
       queueIndex: null,

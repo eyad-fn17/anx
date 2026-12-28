@@ -115,38 +115,74 @@ class _MyReadingPageState extends ConsumerState<MyReadingPage> {
     Prefs().prefs.setInt('dailyGoalMinutes', _goal);
   }
 
+  late final Future<int> _week = readingTimeDao
+      .selectReadingTimeOfWeek(DateTime.now())
+      .then((days) => days.fold<int>(0, (a, b) => a + b));
+  late final Future<int> _finished = booksFinishedIn(DateTime.now().year);
+  int _weekGoal = Prefs().prefs.getInt('weeklyGoalMinutes') ?? 150;
+  int _yearGoal = Prefs().prefs.getInt('yearlyGoalBooks') ?? 12;
+
+  Widget _goalRow(
+    Future<int> future,
+    String Function(int value) label,
+    int Function(int raw) convert,
+    int goal,
+    void Function(int by) change,
+    int step,
+  ) =>
+      FutureBuilder<int>(
+        future: future,
+        builder: (context, snapshot) {
+          final value = convert(snapshot.data ?? 0);
+          return Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label(value),
+                        style: Theme.of(context).textTheme.titleSmall),
+                    const SizedBox(height: 6),
+                    LinearProgressIndicator(
+                        value: (value / goal).clamp(0.0, 1.0)),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Lower goal',
+                icon: const Icon(Icons.remove),
+                onPressed: () => change(-step),
+              ),
+              IconButton(
+                tooltip: 'Raise goal',
+                icon: const Icon(Icons.add),
+                onPressed: () => change(step),
+              ),
+            ],
+          );
+        },
+      );
+
   Widget _goalCard() => Card(
         margin: const EdgeInsets.all(12),
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: FutureBuilder<int>(
-            future: _today,
-            builder: (context, snapshot) {
-              final minutes = (snapshot.data ?? 0) ~/ 60;
-              return Column(
-                children: [
-                  Text('Today: $minutes of $_goal minutes',
-                      style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                      value: (minutes / _goal).clamp(0.0, 1.0)),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.remove),
-                        onPressed: () => _changeGoal(-5),
-                      ),
-                      const Text('Goal'),
-                      IconButton(
-                        icon: const Icon(Icons.add),
-                        onPressed: () => _changeGoal(5),
-                      ),
-                    ],
-                  ),
-                ],
-              );
-            },
+          child: Column(
+            children: [
+              _goalRow(_today, (v) => 'Today: $v of $_goal minutes',
+                  (s) => s ~/ 60, _goal, _changeGoal, 5),
+              _goalRow(_week, (v) => 'This week: $v of $_weekGoal minutes',
+                  (s) => s ~/ 60, _weekGoal, (by) {
+                setState(
+                    () => _weekGoal = (_weekGoal + by).clamp(15, 1680));
+                Prefs().prefs.setInt('weeklyGoalMinutes', _weekGoal);
+              }, 15),
+              _goalRow(_finished, (v) => 'This year: $v of $_yearGoal books',
+                  (n) => n, _yearGoal, (by) {
+                setState(() => _yearGoal = (_yearGoal + by).clamp(1, 365));
+                Prefs().prefs.setInt('yearlyGoalBooks', _yearGoal);
+              }, 1),
+            ],
           ),
         ),
       );
