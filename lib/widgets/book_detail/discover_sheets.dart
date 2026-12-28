@@ -67,6 +67,9 @@ Widget _cover(OnlineBook book) => ClipRRect(
       child: Image.network(
         book.coverUrl('M'),
         fit: BoxFit.cover,
+        loadingBuilder: (_, child, progress) => progress == null
+            ? child
+            : const Center(child: CircularProgressIndicator()),
         errorBuilder: (_, __, ___) => const Icon(Icons.book),
       ),
     );
@@ -84,7 +87,7 @@ class _CoverSearchState extends State<_CoverSearch> {
   late Future<List<OnlineBook>> _future = _search(widget.query);
 
   Future<List<OnlineBook>> _search(String query) async =>
-      (await searchOpenLibrary({'q': query}, limit: 30))
+      (await searchOpenLibrary({'q': query}, limit: 30, subjects: false))
           .where((book) => book.coverId != null)
           .toList();
 

@@ -39,7 +39,7 @@ class WebdavClient extends SyncClientBase {
         'accept-charset': 'utf-8',
         'Content-Type': 'application/octet-stream'
       })
-      ..setConnectTimeout(8000);
+      ..setConnectTimeout(30000);
 
     // Apply opt-in custom CA / self-signed trust to the WebDAV Dio client.
     // HttpOverrides covers most HttpClient usage; set adapter explicitly too.

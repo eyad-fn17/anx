@@ -45,15 +45,23 @@ Future<List<OnlineBook>> recommendForLibrary(
 
   final perBook = <(String, List<OnlineBook>)>[];
   var failures = 0;
-  for (final book in favourites.take(6)) {
+  Future<(String, List<OnlineBook>)?> lookUp(Book book) async {
     try {
       final picks = (await similar(book, owned))
           .where((o) => !authors.any(o.author.toLowerCase().contains))
           .toList();
-      if (picks.isNotEmpty) perBook.add((book.title, picks));
+      return picks.isEmpty ? null : (book.title, picks);
     } catch (_) {
       failures++;
+      return null;
     }
+  }
+
+  // Three at a time: quicker, without flooding the service.
+  final chosen = favourites.take(6).toList();
+  for (var i = 0; i < chosen.length; i += 3) {
+    final found = await Future.wait(chosen.skip(i).take(3).map(lookUp));
+    perBook.addAll(found.nonNulls);
   }
   if (perBook.isEmpty && failures > 0) throw Exception('Lookups failed');
 

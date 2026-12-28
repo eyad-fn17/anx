@@ -40,22 +40,35 @@ final _dio = Dio(BaseOptions(
   headers: {'User-Agent': 'AnxReader (github.com/Anxcye/anx-reader)'},
 ));
 
+// Raw results of this session's searches. Books are rebuilt on each use because
+// callers change them.
+final _cache = <String, List<dynamic>>{};
+
 Future<List<OnlineBook>> searchOpenLibrary(
   Map<String, dynamic> query, {
   int limit = 20,
+  bool subjects = true,
 }) async {
+  final key = '$query $limit $subjects';
+  var docs = _cache[key];
+  if (docs != null) return _books(docs);
   final response = await _dio.get<Map<String, dynamic>>(
     'https://openlibrary.org/search.json',
     queryParameters: {
       ...query,
       'limit': limit,
-      'fields': 'key,title,author_name,cover_i,subject,'
-          'first_publish_year,publisher',
+      'fields': 'key,title,author_name,cover_i,'
+          '${subjects ? 'subject,' : ''}first_publish_year,publisher',
     },
   );
-  final docs = response.data?['docs'] as List? ?? const [];
-  return docs.map((doc) => OnlineBook(doc as Map<String, dynamic>)).toList();
+  docs = response.data?['docs'] as List? ?? const [];
+  if (_cache.length >= 50) _cache.remove(_cache.keys.first);
+  _cache[key] = docs;
+  return _books(docs);
 }
+
+List<OnlineBook> _books(List<dynamic> docs) =>
+    docs.map((doc) => OnlineBook(doc as Map<String, dynamic>)).toList();
 
 Future<Uint8List> downloadCover(OnlineBook book) async {
   final response = await _dio.get<List<int>>(
@@ -207,11 +220,18 @@ Future<List<OnlineBook>> recommendBooks(
     if (top.length > 1) 'subject:"${top[0]}" subject:"${top[1]}"',
     for (final genre in top.take(2)) 'subject:"$genre"',
   ];
-  final found = <OnlineBook>[
+  // Run together, and keep what arrives if one of them times out.
+  Object? failure;
+  final results = await Future.wait([
     for (final query in queries)
-      ...await searchOpenLibrary({'q': query, 'sort': 'readinglog'},
-          limit: 40),
-  ];
+      searchOpenLibrary({'q': query, 'sort': 'readinglog'}, limit: 40)
+          .catchError((Object e) {
+        failure = e;
+        return <OnlineBook>[];
+      }),
+  ]);
+  final found = results.expand((r) => r).toList();
+  if (found.isEmpty && failure != null) throw failure!;
 
   final titles = {
     title.toLowerCase(),

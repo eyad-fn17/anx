@@ -424,22 +424,53 @@ class Sync extends _$Sync {
       return;
     }
 
-    // Sync cover files
-    for (var file in currentCover) {
+    // Transfer a few files at a time. One failure no longer stops the others;
+    // it is reported once they have all been tried.
+    Object? failure;
+    StackTrace? failureTrace;
+    Future<void> attempt(Future<void> Function() transfer) async {
+      try {
+        await transfer();
+      } catch (e, stack) {
+        AnxLog.warning('Sync: file transfer failed: $e');
+        failure ??= e;
+        failureTrace ??= stack;
+      }
+    }
+
+    Future<void> syncCover(String file) async {
+      final local = io.File(getBasePath(file));
       if (!remoteCoversName.contains(file) && localCovers.contains(file)) {
-        await uploadFile(getBasePath(file), 'anx/data/$file');
+        // New on the server, so there is nothing to delete first.
+        await attempt(
+            () => uploadFile(local.path, 'anx/data/$file', false));
       }
-      if (!io.File(getBasePath(file)).existsSync() &&
-          remoteCoversName.contains(file)) {
-        await downloadFile('anx/data/$file', getBasePath(file));
+      if (!local.existsSync() && remoteCoversName.contains(file)) {
+        await attempt(() async {
+          try {
+            await downloadFile('anx/data/$file', local.path);
+          } catch (_) {
+            // A partial file would never be fetched again.
+            if (local.existsSync()) local.deleteSync();
+            rethrow;
+          }
+        });
       }
+    }
+
+    for (var i = 0; i < currentCover.length; i += 4) {
+      await Future.wait(currentCover.skip(i).take(4).map(syncCover));
     }
 
     // Sync book files
     for (var file in currentBooks) {
       if (!remoteBooksName.contains(file) && localBooks.contains(file)) {
-        await uploadFile(getBasePath(file), 'anx/data/$file');
+        await attempt(() => uploadFile(getBasePath(file), 'anx/data/$file'));
       }
+    }
+
+    if (failure != null) {
+      Error.throwWithStackTrace(failure!, failureTrace!);
     }
 
     // Remove remote files not in database
