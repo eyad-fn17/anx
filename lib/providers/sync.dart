@@ -563,11 +563,15 @@ class Sync extends _$Sync {
               try {
                 final kept = await DatabaseSyncManager.keepNotes(
                     before, Prefs().lastSyncedLocalDbTime);
+                // Nothing carried over means there is nothing to upload.
+                _keepLocalNotes =
+                    kept.added.isNotEmpty || kept.updated.isNotEmpty;
                 AnxToast.show('Kept ${kept.added.length} new and '
                     '${kept.updated.length} edited notes'
                     '${kept.skipped > 0 ? ', ${kept.skipped} had no book' : ''}');
               } catch (e) {
                 AnxLog.severe('Failed to keep local notes: $e');
+                _keepLocalNotes = false;
                 AnxToast.show('Your new notes could not be added. '
                     'They are in the backup made before the download.');
               }
