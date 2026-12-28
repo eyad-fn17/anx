@@ -210,6 +210,9 @@ class Sync extends _$Sync {
     return (direction: requestedDirection, remote: remoteDb);
   }
 
+  /// Set when the user picks the download that keeps this device's new notes.
+  bool _keepLocalNotes = false;
+
   Future<SyncDirection?> _showSyncDirectionDialog(
       io.File localDb, RemoteFile remoteDb) async {
     // Prevent multiple dialogs from showing simultaneously
@@ -246,6 +249,13 @@ class Sync extends _$Sync {
           actionsOverflowAlignment: OverflowBarAlignment.center,
           actionsOverflowButtonSpacing: 10,
           actions: [
+            TextButton(
+              onPressed: () {
+                _keepLocalNotes = true;
+                Navigator.of(context).pop(SyncDirection.download);
+              },
+              child: const Text('Download, keep my new notes'),
+            ),
             TextButton(
               onPressed: () {
                 Navigator.of(context).pop(SyncDirection.upload);
@@ -313,6 +323,7 @@ class Sync extends _$Sync {
     // Hold this across planning, dialogs and publication. Shared progress
     // state can briefly report false during transfer callbacks.
     _syncInProgress = true;
+    _keepLocalNotes = false;
     String? planned;
     Future<void> record(String? error) => Journal.sync.add({
           'time': DateTime.now().toIso8601String(),
@@ -523,6 +534,9 @@ class Sync extends _$Sync {
 
         case SyncDirection.download:
           if (remoteDb != null) {
+            final before = _keepLocalNotes
+                ? await DatabaseSyncManager.readBooksAndNotes()
+                : null;
             // Use safe database download method
             final result = await DatabaseSyncManager.safeDownloadDatabase(
               client: client,
@@ -545,6 +559,19 @@ class Sync extends _$Sync {
               AnxLog.severe('Database sync failed: ${result.message}');
               return false;
             }
+            if (before != null) {
+              try {
+                final kept = await DatabaseSyncManager.keepNotes(
+                    before, Prefs().lastSyncedLocalDbTime);
+                AnxToast.show('Kept ${kept.added.length} new and '
+                    '${kept.updated.length} edited notes'
+                    '${kept.skipped > 0 ? ', ${kept.skipped} had no book' : ''}');
+              } catch (e) {
+                AnxLog.severe('Failed to keep local notes: $e');
+                AnxToast.show('Your new notes could not be added. '
+                    'They are in the backup made before the download.');
+              }
+            }
           } else {
             await _showSyncAbortedDialog();
             return false;
@@ -560,9 +587,12 @@ class Sync extends _$Sync {
           uploaded ?? await client.readProps('anx/$remoteDbFileName');
       if (newRemoteDb != null) {
         Prefs().lastUploadBookDate = newRemoteDb.mTime;
-        Prefs().lastSyncedLocalDbTime = direction == SyncDirection.upload
-            ? localTimeBefore
-            : DBHelper.getLatestModTime(localDbPath);
+        // After keeping notes the old marker stays, so they upload next time.
+        if (!_keepLocalNotes) {
+          Prefs().lastSyncedLocalDbTime = direction == SyncDirection.upload
+              ? localTimeBefore
+              : DBHelper.getLatestModTime(localDbPath);
+        }
       }
       return true;
     } catch (e) {

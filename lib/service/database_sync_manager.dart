@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/sync/note_carry_over.dart';
 import 'package:anx_reader/service/sync/sync_preview.dart';
 import 'dart:io' as io;
 import 'package:anx_reader/dao/database.dart';
@@ -27,6 +28,38 @@ class DatabaseSyncManager {
   /// 3. Backup current database
   /// 4. Atomic replace database
   /// 5. Validate replacement result
+  /// This library's books and notes, read before a download replaces them.
+  static Future<(Rows, Rows)> readBooksAndNotes() async {
+    final db = await DBHelper().database;
+    return (await db.query('tb_books'), await db.query('tb_notes'));
+  }
+
+  /// Re-applies notes made here to the freshly downloaded database.
+  static Future<CarryOver> keepNotes(
+    (Rows, Rows) before,
+    DateTime? since,
+  ) async {
+    final (books, notes) = await readBooksAndNotes();
+    final keep = notesToKeep(
+      localBooks: before.$1,
+      localNotes: before.$2,
+      remoteBooks: books,
+      remoteNotes: notes,
+      since: since,
+    );
+    final db = await DBHelper().database;
+    await db.transaction((txn) async {
+      for (final row in keep.added) {
+        await txn.insert('tb_notes', row);
+      }
+      for (final row in keep.updated) {
+        await txn.update('tb_notes', row,
+            where: 'id = ?', whereArgs: [row['id']]);
+      }
+    });
+    return keep;
+  }
+
   /// Compares the cloud database with this one without changing either.
   static Future<SyncPreview> previewRemote({
     required SyncClientBase client,
