@@ -311,6 +311,19 @@ class _OtherSettingsState extends State<OtherSettings> {
       );
     }
 
+    ListTile readingRuler() {
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Reading ruler'),
+        trailing: Switch(
+          value: Prefs().readingRuler,
+          onChanged: (bool value) => setState(() {
+            Prefs().readingRuler = value;
+          }),
+        ),
+      );
+    }
+
     ListTile keyboardTurnPage() {
       return ListTile(
         contentPadding: EdgeInsets.zero,
@@ -358,6 +371,7 @@ class _OtherSettingsState extends State<OtherSettings> {
         children: [
           fullScreen(),
           keyboardTurnPage(),
+          readingRuler(),
           // if (PageTurnMode.fromCode(Prefs().pageTurnMode) ==
           //     PageTurnMode.simple)
           swapPageTurnArea(),

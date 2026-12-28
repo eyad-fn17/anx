@@ -1,3 +1,5 @@
+import 'package:anx_reader/service/zip_books.dart';
+import 'package:anx_reader/utils/get_path/get_temp_dir.dart';
 import 'package:anx_reader/widgets/bookshelf/edition_picker.dart';
 import 'package:anx_reader/widgets/bookshelf/epub_repair_dialog.dart';
 import 'dart:io';
@@ -40,7 +42,13 @@ AnxHeadlessWebView? headlessInAppWebView;
 final allowBookExtensions = ["epub", "mobi", "azw3", "fb2", "txt", "pdf"];
 
 /// import book list and **delete file**
-void importBookList(List<File> fileList, BuildContext context, WidgetRef ref) {
+Future<void> importBookList(
+    List<File> fileList, BuildContext context, WidgetRef ref) async {
+  if (fileList.any((f) => f.path.toLowerCase().endsWith('.zip'))) {
+    final out = await (await getAnxTempDir()).createTemp('zip');
+    fileList = await expandZips(fileList, allowBookExtensions, out);
+    if (!context.mounted) return;
+  }
   AnxLog.info('importBook fileList: ${fileList.toString()}');
 
   List<File> supportedFiles = fileList.where((file) {

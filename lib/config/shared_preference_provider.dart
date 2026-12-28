@@ -1341,6 +1341,18 @@ class Prefs extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool get readingRuler => prefs.getBool('readingRuler') ?? false;
+
+  set readingRuler(bool value) {
+    prefs.setBool('readingRuler', value);
+    notifyListeners();
+  }
+
+  /// Ruler position as a fraction of the page height.
+  double get readingRulerY => prefs.getDouble('readingRulerY') ?? 0.4;
+
+  set readingRulerY(double value) => prefs.setDouble('readingRulerY', value);
+
   DateTime? get lastSyncedLocalDbTime =>
       DateTime.tryParse(prefs.getString('lastSyncedLocalDbTime') ?? '');
 

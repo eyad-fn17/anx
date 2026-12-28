@@ -25,14 +25,60 @@ Options _auth(Map<String, dynamic> catalog, Uri target) {
 }
 
 /// The saved catalogs.
-class OpdsPage extends StatefulWidget {
+class OpdsPage extends ConsumerStatefulWidget {
   const OpdsPage({super.key});
 
   @override
-  State<OpdsPage> createState() => _OpdsPageState();
+  ConsumerState<OpdsPage> createState() => _OpdsPageState();
 }
 
-class _OpdsPageState extends State<OpdsPage> {
+class _OpdsPageState extends ConsumerState<OpdsPage> {
+  Future<void> _fromLink() async {
+    final field = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Download a book from a link'),
+        content: TextField(
+          controller: field,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(hintText: 'https://…/book.epub'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, field.text.trim()),
+            child: const Text('Download'),
+          ),
+        ],
+      ),
+    );
+    if (url == null) return;
+    final uri = Uri.tryParse(url);
+    final name = uri == null || uri.pathSegments.isEmpty
+        ? ''
+        : uri.pathSegments.last.split('/').last;
+    if (uri == null ||
+        !(uri.isScheme('http') || uri.isScheme('https')) ||
+        ![...allowBookExtensions, 'zip']
+            .contains(name.split('.').last.toLowerCase())) {
+      AnxToast.show('Use a link that ends in a book or ZIP file name');
+      return;
+    }
+    try {
+      AnxToast.show('Downloading…');
+      final dir = await (await getAnxTempDir()).createTemp('link');
+      final file = File('${dir.path}/$name');
+      await Dio().downloadUri(uri, file.path);
+      if (mounted) await importBookList([file], context, ref);
+    } catch (_) {
+      AnxToast.show('Download failed');
+    }
+  }
+
   Future<void> _add() async {
     final fields = {
       for (final label in ['Name', 'Address', 'Username', 'Password'])
@@ -88,7 +134,16 @@ class _OpdsPageState extends State<OpdsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Catalogs')),
+      appBar: AppBar(
+        title: const Text('Catalogs'),
+        actions: [
+          IconButton(
+            tooltip: 'Download from a link',
+            icon: const Icon(Icons.link),
+            onPressed: _fromLink,
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
         onPressed: _add,
         child: const Icon(Icons.add),

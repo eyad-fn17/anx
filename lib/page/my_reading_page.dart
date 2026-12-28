@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'package:anx_reader/dao/database.dart';
+import 'package:anx_reader/service/reading_csv.dart';
+import 'package:anx_reader/utils/save_file_to_download.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:anx_reader/page/year_in_books_page.dart';
 import 'package:anx_reader/page/book_website_page.dart';
@@ -193,6 +197,23 @@ class _MyReadingPageState extends ConsumerState<MyReadingPage> {
           appBar: AppBar(
             title: const Text('My reading'),
             actions: [
+              IconButton(
+                tooltip: 'Export reading time (CSV)',
+                icon: const Icon(Icons.file_download_outlined),
+                onPressed: () async {
+                  final db = await DBHelper().database;
+                  final rows = await db.rawQuery(
+                    'SELECT r.date, b.title, b.author, r.reading_time '
+                    'FROM tb_reading_time r JOIN tb_books b ON b.id = r.book_id '
+                    'ORDER BY r.date',
+                  );
+                  await saveFileToDownload(
+                    bytes: utf8.encode(readingCsv(rows)),
+                    fileName: 'reading-time.csv',
+                    mimeType: 'text/csv',
+                  );
+                },
+              ),
               IconButton(
                 tooltip: 'Reading sessions',
                 icon: const Icon(Icons.history),

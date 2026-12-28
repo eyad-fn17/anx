@@ -1,3 +1,4 @@
+import 'package:anx_reader/widgets/reading_page/reading_ruler.dart';
 import 'package:anx_reader/service/ai/ai_privacy.dart';
 import 'package:anx_reader/service/book_style_pin.dart';
 import 'package:anx_reader/service/library/library_meta.dart';
@@ -933,6 +934,7 @@ class ReadingPageState extends ConsumerState<ReadingPage>
                                     updateParent: updateState,
                                   ),
                                 ),
+                                const Positioned.fill(child: ReadingRuler()),
                                 if (_isResizingAiChat)
                                   SizedBox.expand(
                                     child: Container(

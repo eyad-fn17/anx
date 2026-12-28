@@ -16,6 +16,8 @@ class AiChatHistoryEntry {
     required this.completed,
     this.bookId,
     this.bookTitle,
+    this.title,
+    this.pinned = false,
   });
 
   final String id;
@@ -30,10 +32,16 @@ class AiChatHistoryEntry {
   final int? bookId;
   final String? bookTitle;
 
+  /// A name the user gave the conversation.
+  final String? title;
+  final bool pinned;
+
   AiChatHistoryEntry copyWith({
     List<ChatMessage>? messages,
     int? updatedAt,
     bool? completed,
+    String? title,
+    bool? pinned,
     String? model,
   }) {
     return AiChatHistoryEntry(
@@ -46,6 +54,8 @@ class AiChatHistoryEntry {
       completed: completed ?? this.completed,
       bookId: bookId,
       bookTitle: bookTitle,
+      title: title ?? this.title,
+      pinned: pinned ?? this.pinned,
     );
   }
 
@@ -59,6 +69,8 @@ class AiChatHistoryEntry {
       'completed': completed,
       if (bookId != null) 'bookId': bookId,
       if (bookTitle != null) 'bookTitle': bookTitle,
+      if (title != null) 'title': title,
+      if (pinned) 'pinned': true,
       'messages': messages.map((m) => m.toMap()).toList(growable: false),
     };
   }
@@ -91,6 +103,8 @@ class AiChatHistoryEntry {
       completed: json['completed'] == true,
       bookId: json['bookId'] as int?,
       bookTitle: json['bookTitle'] as String?,
+      title: json['title'] as String?,
+      pinned: json['pinned'] == true,
       messages: messages,
     );
   }

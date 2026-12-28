@@ -1,3 +1,4 @@
+import 'package:anx_reader/widgets/pronunciation_dialog.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/providers/tts_providers.dart';
@@ -356,6 +357,16 @@ class _NarrateSettingsState extends ConsumerState<NarrateSettings>
                   Prefs().allowMixWithOtherAudio = value;
                   setState(() {});
                 }),
+          ],
+        ),
+        SettingsSection(
+          title: const Text('Pronunciation'),
+          tiles: [
+            SettingsTile.navigation(
+              title: const Text('Custom pronunciations'),
+              leading: const Icon(Icons.spellcheck),
+              onPressed: showPronunciations,
+            ),
           ],
         ),
         SettingsSection(

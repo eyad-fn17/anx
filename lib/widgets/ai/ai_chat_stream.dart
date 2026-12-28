@@ -170,6 +170,60 @@ class AiChatStreamState extends ConsumerState<AiChatStream> {
   }
 
   bool _thisBookOnly = false;
+  String _historyQuery = '';
+
+  bool _matchesHistory(AiChatHistoryEntry entry) {
+    final q = _historyQuery.toLowerCase();
+    return q.isEmpty ||
+        [
+          entry.title,
+          entry.bookTitle,
+          for (final m in entry.messages) m.contentAsString,
+        ].any((text) => text?.toLowerCase().contains(q) ?? false);
+  }
+
+  Future<void> _historyActions(AiChatHistoryEntry entry) async {
+    final name = TextEditingController(text: entry.title ?? _deriveTitle(entry));
+    final action = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: TextField(
+          controller: name,
+          decoration: const InputDecoration(labelText: 'Name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'copy'),
+            child: const Text('Copy as Markdown'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'pin'),
+            child: Text(entry.pinned ? 'Unpin' : 'Pin'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, 'rename'),
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    );
+    if (action == 'copy') {
+      final text = [
+        '# ${entry.title ?? _deriveTitle(entry)}',
+        for (final m in entry.messages)
+          '## ${m is HumanChatMessage ? 'You' : 'Assistant'}\n\n'
+              '${m.contentAsString}',
+      ].join('\n\n');
+      await Clipboard.setData(ClipboardData(text: text));
+      AnxToast.show('Conversation copied');
+    } else if (action != null) {
+      await ref.read(aiHistoryProvider.notifier).upsert(
+            action == 'pin'
+                ? entry.copyWith(pinned: !entry.pinned)
+                : entry.copyWith(title: name.text.trim()),
+          );
+    }
+  }
 
   Widget _buildHistoryDrawer(BuildContext context) {
     final historyState = ref.watch(aiHistoryProvider);
@@ -185,6 +239,16 @@ class AiChatStreamState extends ConsumerState<AiChatStream> {
               deleteIcon: Icon(Icons.delete_sweep),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: TextField(
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Search conversations',
+              ),
+              onChanged: (value) => setState(() => _historyQuery = value),
+            ),
+          ),
           if (bookId != null)
             SwitchListTile(
               title: const Text('This book only'),
@@ -194,9 +258,13 @@ class AiChatStreamState extends ConsumerState<AiChatStream> {
           Expanded(
             child: historyState.when(
               data: (all) {
-                final items = _thisBookOnly && bookId != null
-                    ? all.where((e) => e.bookId == bookId).toList()
-                    : all;
+                final found = all.where((e) =>
+                    (!_thisBookOnly || bookId == null || e.bookId == bookId) &&
+                    _matchesHistory(e));
+                final items = [
+                  ...found.where((e) => e.pinned),
+                  ...found.where((e) => !e.pinned),
+                ];
                 if (items.isEmpty) {
                   return Center(
                     child: Text(L10n.of(context).noConversationTip),
@@ -228,7 +296,8 @@ class AiChatStreamState extends ConsumerState<AiChatStream> {
     final provider = _providerById(allProviders, entry.serviceId);
     final statusColor =
         entry.completed ? Colors.green : Theme.of(context).colorScheme.tertiary;
-    final title = _deriveTitle(entry);
+    final name = entry.title ?? _deriveTitle(entry);
+    final title = entry.pinned ? '📌 $name' : name;
     final subtitle = _buildHistorySubtitle(provider, entry);
 
     return FilledContainer(
@@ -237,6 +306,7 @@ class AiChatStreamState extends ConsumerState<AiChatStream> {
       radius: 15,
       child: GestureDetector(
         onTap: () => _handleHistoryTap(context, entry),
+        onLongPress: () => _historyActions(entry),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

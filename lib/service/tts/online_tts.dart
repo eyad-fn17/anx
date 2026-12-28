@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/tts/pronunciation.dart';
 import 'dart:async';
 
 import 'package:anx_reader/config/shared_preference_provider.dart';
@@ -294,7 +295,7 @@ class OnlineTts extends BaseTts {
       try {
         final bytes = await backend
             .speak(
-              segment.sentence.text,
+              applyPronunciations(segment.sentence.text),
               null,
               rate,
               pitch,

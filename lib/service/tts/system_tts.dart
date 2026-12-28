@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/tts/pronunciation.dart';
 import 'dart:async';
 
 import 'package:anx_reader/config/shared_preference_provider.dart';
@@ -90,7 +91,7 @@ class SystemTts extends BaseTts {
       _currentVoiceText = await epubPlayerKey.currentState!.ttsPrepare();
 
       if (_currentVoiceText?.isNotEmpty ?? false) {
-        flutterTts.speak(_currentVoiceText!);
+        flutterTts.speak(applyPronunciations(_currentVoiceText!));
       }
     });
 
@@ -156,7 +157,7 @@ class SystemTts extends BaseTts {
     await flutterTts.setSpeechRate(rate);
     await flutterTts.setPitch(pitch);
     await _applyVoice(voiceShortName);
-    await flutterTts.speak(content);
+    await flutterTts.speak(applyPronunciations(content));
   }
 
   @override
@@ -185,7 +186,7 @@ class SystemTts extends BaseTts {
     final selectedVoice = SystemTtsProvider().resolveVoice(null);
     await _applyVoice(selectedVoice);
 
-    await flutterTts.speak(_currentVoiceText!);
+    await flutterTts.speak(applyPronunciations(_currentVoiceText!));
 
   }
 
