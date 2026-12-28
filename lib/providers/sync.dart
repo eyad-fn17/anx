@@ -352,10 +352,13 @@ class Sync extends _$Sync {
         AnxToast.show(L10n.of(navigatorKey.currentContext!).webdavSyncingFiles);
       }
 
-      await syncFiles();
+      final coversFetched = await syncFiles();
 
-      imageCache.clear();
-      imageCache.clearLiveImages();
+      // Reload covers only when this sync could have changed one.
+      if (coversFetched || plan.direction == SyncDirection.download) {
+        imageCache.clear();
+        imageCache.clearLiveImages();
+      }
 
       try {
         ref?.read(bookListProvider.notifier).refresh();
@@ -386,9 +389,10 @@ class Sync extends _$Sync {
     }
   }
 
-  Future<void> syncFiles() async {
+  /// Returns true when a cover was downloaded.
+  Future<bool> syncFiles() async {
     final client = _syncClient;
-    if (client == null) return;
+    if (client == null) return false;
 
     AnxLog.info('Sync: syncFiles');
     List<String> currentBooks = await bookDao.getCurrentBooks();
@@ -421,11 +425,12 @@ class Sync extends _$Sync {
     // Abort if totalCurrentFiles is empty
     if (totalCurrentFiles.isEmpty) {
       await _showSyncAbortedDialog();
-      return;
+      return false;
     }
 
     // Transfer a few files at a time. One failure no longer stops the others;
     // it is reported once they have all been tried.
+    var coversFetched = false;
     Object? failure;
     StackTrace? failureTrace;
     Future<void> attempt(Future<void> Function() transfer) async {
@@ -449,6 +454,7 @@ class Sync extends _$Sync {
         await attempt(() async {
           try {
             await downloadFile('anx/data/$file', local.path);
+            coversFetched = true;
           } catch (_) {
             // A partial file would never be fetched again.
             if (local.existsSync()) local.deleteSync();
@@ -487,6 +493,7 @@ class Sync extends _$Sync {
       }
     }
     ref.read(syncStatusProvider.notifier).refresh();
+    return coversFetched;
   }
 
   Future<bool> _syncDatabase(
