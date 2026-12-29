@@ -41,6 +41,8 @@ class Journal {
   Future<void> remove(String field, Object? value) =>
       _write(read().where((e) => e[field] != value).toList());
 
+  Future<void> replace(List<Map<String, dynamic>> entries) => _write(entries);
+
   Future<void> clear() => Prefs().prefs.remove(key);
 
   Future<void> _write(List<Map<String, dynamic>> list) =>

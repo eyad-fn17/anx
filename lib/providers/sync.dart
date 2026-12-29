@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/sync/remap_book_ids.dart';
 import 'package:anx_reader/widgets/sync_preview_button.dart';
 import 'dart:async';
 import 'dart:io' as io;
@@ -534,9 +535,8 @@ class Sync extends _$Sync {
 
         case SyncDirection.download:
           if (remoteDb != null) {
-            final before = _keepLocalNotes
-                ? await DatabaseSyncManager.readLibrary()
-                : null;
+            final library = await DatabaseSyncManager.readLibrary();
+            final before = _keepLocalNotes ? library : null;
             // Use safe database download method
             final result = await DatabaseSyncManager.safeDownloadDatabase(
               client: client,
@@ -558,6 +558,16 @@ class Sync extends _$Sync {
               await DatabaseSyncManager.showSyncErrorDialog(result);
               AnxLog.severe('Database sync failed: ${result.message}');
               return false;
+            }
+            // Locks, AI blocks and style pins must follow their books.
+            final books = (await DatabaseSyncManager.readLibrary()).books;
+            for (final journal in [
+              Journal.lockedBooks,
+              Journal.aiBlockedBooks,
+              Journal.bookPresets,
+            ]) {
+              await journal.replace(
+                  remapBookIds(journal.read(), library.books, books));
             }
             if (before != null) {
               try {
