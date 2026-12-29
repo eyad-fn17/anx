@@ -254,7 +254,7 @@ class Sync extends _$Sync {
                 _keepLocalNotes = true;
                 Navigator.of(context).pop(SyncDirection.download);
               },
-              child: const Text('Download, keep my new notes'),
+              child: const Text('Download, keep my recent reading'),
             ),
             TextButton(
               onPressed: () {
@@ -535,7 +535,7 @@ class Sync extends _$Sync {
         case SyncDirection.download:
           if (remoteDb != null) {
             final before = _keepLocalNotes
-                ? await DatabaseSyncManager.readBooksAndNotes()
+                ? await DatabaseSyncManager.readLibrary()
                 : null;
             // Use safe database download method
             final result = await DatabaseSyncManager.safeDownloadDatabase(
@@ -561,18 +561,19 @@ class Sync extends _$Sync {
             }
             if (before != null) {
               try {
-                final kept = await DatabaseSyncManager.keepNotes(
+                final kept = await DatabaseSyncManager.keepRecent(
                     before, Prefs().lastSyncedLocalDbTime);
                 // Nothing carried over means there is nothing to upload.
-                _keepLocalNotes =
-                    kept.added.isNotEmpty || kept.updated.isNotEmpty;
-                AnxToast.show('Kept ${kept.added.length} new and '
-                    '${kept.updated.length} edited notes'
-                    '${kept.skipped > 0 ? ', ${kept.skipped} had no book' : ''}');
+                _keepLocalNotes = kept.hasChanges;
+                AnxToast.show(
+                    'Kept ${kept.added.length + kept.updated.length} notes, '
+                    '${kept.positions.length} reading positions and '
+                    '${kept.times.length} days of reading time'
+                    '${kept.skipped > 0 ? '; ${kept.skipped} notes had no book' : ''}');
               } catch (e) {
-                AnxLog.severe('Failed to keep local notes: $e');
+                AnxLog.severe('Failed to keep local reading: $e');
                 _keepLocalNotes = false;
-                AnxToast.show('Your new notes could not be added. '
+                AnxToast.show('Your recent reading could not be added. '
                     'They are in the backup made before the download.');
               }
             }
