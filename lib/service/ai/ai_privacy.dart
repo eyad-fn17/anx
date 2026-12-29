@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/book_lock.dart';
 import 'package:anx_reader/main.dart';
 import 'package:anx_reader/service/journal.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,11 @@ class AiPrivacy {
 
   static bool isBlocked(int? bookId) =>
       Journal.aiBlockedBooks.read().any((e) => e['id'] == bookId);
+
+  /// Also hides locked books from the AI unless one is open in the reader.
+  static bool hides(int? bookId) =>
+      isBlocked(bookId) ||
+      (bookId != openBookId && BookLock.lockedIds().contains(bookId));
 
   static Future<void> setBlocked(int bookId, bool blocked) => blocked
       ? Journal.aiBlockedBooks.add({'id': bookId}, unique: 'id')

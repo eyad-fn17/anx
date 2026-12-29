@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/book_lock.dart';
 import 'package:anx_reader/dao/book.dart';
 import 'package:anx_reader/dao/book_note.dart';
 import 'package:anx_reader/models/book.dart';
@@ -25,7 +26,7 @@ class RandomHighlight extends _$RandomHighlight {
 
   Future<RandomHighlightData?> _load() async {
     final note = await bookNoteDao.selectRandomNote();
-    if (note == null) {
+    if (note == null || BookLock.lockedIds().contains(note.bookId)) {
       return null;
     }
     Book? book;

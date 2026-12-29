@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/book_lock.dart';
 import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/models/book.dart';
 import 'package:anx_reader/page/book_notes_page.dart';
@@ -154,7 +155,11 @@ class _NotesPageState extends ConsumerState<NotesPage> {
       color: Colors.grey,
     );
     return GestureDetector(
-      onTap: () {
+      onTap: () async {
+        if (BookLock.isLocked(book) &&
+            (!await BookLock.unlock(book.title) || !context.mounted)) {
+          return;
+        }
         if (isMobile) {
           Navigator.push(
             context,

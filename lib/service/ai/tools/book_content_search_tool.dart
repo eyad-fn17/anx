@@ -59,7 +59,7 @@ class BookContentSearchTool
 
   @override
   Future<Map<String, dynamic>> run(BookContentSearchInput input) async {
-    if (AiPrivacy.isBlocked(input.bookId)) {
+    if (AiPrivacy.hides(input.bookId)) {
       throw StateError('AI is turned off for this book');
     }
     return _repository.search(input);

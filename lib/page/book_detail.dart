@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/book_lock.dart';
 import 'package:anx_reader/service/ai/ai_privacy.dart';
 import 'package:anx_reader/widgets/bookshelf/book_bottom_sheet.dart';
 import 'package:anx_reader/service/my_lists.dart';
@@ -555,6 +556,21 @@ class _BookDetailState extends ConsumerState<BookDetail> {
                 label: Text(isEditing
                     ? L10n.of(context).bookDetailSave
                     : L10n.of(context).bookDetailEdit),
+              ),
+              TextButton.icon(
+                onPressed: () async {
+                  final locked = BookLock.isLocked(book);
+                  // Also proves the lock works before a book depends on it.
+                  if (!await BookLock.unlock(book.title)) return;
+                  await BookLock.setLocked(book, !locked);
+                  if (mounted) setState(() {});
+                },
+                icon: Icon(BookLock.isLocked(book)
+                    ? Icons.lock
+                    : Icons.lock_open),
+                label: Text(BookLock.isLocked(book)
+                    ? 'Locked'
+                    : 'Lock book'),
               ),
               TextButton.icon(
                 onPressed: () async {

@@ -62,7 +62,7 @@ class NotesRepository {
       limit: limit,
     );
     final notes =
-        found.where((n) => !AiPrivacy.isBlocked(n.bookId)).toList();
+        found.where((n) => !AiPrivacy.hides(n.bookId)).toList();
 
     if (notes.isEmpty) {
       return const [];

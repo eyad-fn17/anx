@@ -1,6 +1,12 @@
 package com.anxcye.anx_reader
 
 import java.io.File
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.CancellationSignal
 import android.provider.MediaStore
 import android.os.Environment
 import android.content.ContentValues
@@ -57,6 +63,15 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "anx/lock")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "unlock") {
+                    result.notImplemented()
+                } else {
+                    unlock(call.argument<String>("title") ?: "", result)
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "anx/backup")
             .setMethodCallHandler { call, result ->
                 val path = call.argument<String>("path")
@@ -103,7 +118,66 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private var pendingUnlock: MethodChannel.Result? = null
+
+    private fun finishUnlock(ok: Boolean) {
+        pendingUnlock?.success(ok)
+        pendingUnlock = null
+    }
+
+    // Replies true or false, or null when the phone has no screen lock.
+    private fun unlock(title: String, result: MethodChannel.Result) {
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !keyguard.isDeviceSecure) {
+            result.success(null)
+            return
+        }
+        if (pendingUnlock != null) {
+            result.success(false)
+            return
+        }
+        pendingUnlock = result
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val builder = BiometricPrompt.Builder(this).setTitle(title)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                builder.setDeviceCredentialAllowed(true)
+            }
+            builder.build().authenticate(
+                CancellationSignal(),
+                mainExecutor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(
+                        r: BiometricPrompt.AuthenticationResult,
+                    ) = finishUnlock(true)
+
+                    override fun onAuthenticationError(code: Int, message: CharSequence) =
+                        finishUnlock(false)
+                },
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            val intent = keyguard.createConfirmDeviceCredentialIntent(title, null)
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, UNLOCK_REQUEST)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == UNLOCK_REQUEST) {
+            finishUnlock(resultCode == Activity.RESULT_OK)
+        } else {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
     companion object {
+        private const val UNLOCK_REQUEST = 7301
         private const val INSTALL_INFO_CHANNEL = "com.anxcye.anx_reader/install_info"
     }
 

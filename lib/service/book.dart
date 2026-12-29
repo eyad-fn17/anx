@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/book_lock.dart';
 import 'package:anx_reader/service/zip_books.dart';
 import 'package:anx_reader/utils/get_path/get_temp_dir.dart';
 import 'package:anx_reader/widgets/bookshelf/edition_picker.dart';
@@ -455,6 +456,10 @@ Future<void> pushToReadingPage(
   if (book.isDeleted) {
     AnxToast.show(L10n.of(context).bookDeleted);
     return;
+  }
+
+  if (BookLock.isLocked(book)) {
+    if (!await BookLock.unlock(book.title) || !context.mounted) return;
   }
 
   if (!File(book.fileFullPath).existsSync()) {

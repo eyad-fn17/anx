@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/book_lock.dart';
 import 'package:anx_reader/dao/book.dart';
 import 'package:anx_reader/dao/book_note.dart';
 import 'package:anx_reader/models/book_note.dart';
@@ -53,7 +54,7 @@ class SearchRepository {
       }
 
       final book = relatedBookMap[bookId];
-      if (book == null) {
+      if (book == null || BookLock.isLocked(book)) {
         continue;
       }
 

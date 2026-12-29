@@ -1,3 +1,4 @@
+import 'package:anx_reader/service/book_lock.dart';
 import 'dart:io';
 
 import 'package:anx_reader/dao/book.dart';
@@ -43,7 +44,8 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     for (final book in books) {
       if (!mounted) return;
       try {
-        if (!File(book.fileFullPath).existsSync()) {
+        if (BookLock.isLocked(book) ||
+            !File(book.fileFullPath).existsSync()) {
           _skipped++;
         } else {
           final result = await repository.search(BookContentSearchInput(
