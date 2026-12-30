@@ -125,7 +125,6 @@ class AndroidSettingsTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const scaleFactor = 0.6;
 
     final cantShowAnimation = tileType == SettingsTileType.switchTile
         ? onToggle == null && onPressed == null
@@ -150,7 +149,7 @@ class AndroidSettingsTile extends StatelessWidget {
             children: [
               if (leading != null)
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 8),
+                  padding: const EdgeInsetsDirectional.only(start: 16),
                   child: IconTheme(
                     data: IconTheme.of(context).copyWith(
                       color: enabled
@@ -163,10 +162,10 @@ class AndroidSettingsTile extends StatelessWidget {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsetsDirectional.only(
-                    start: 10,
+                    start: 14,
                     end: 8,
-                    bottom: 19 * scaleFactor,
-                    top: 19 * scaleFactor,
+                    bottom: 14,
+                    top: 14,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -176,8 +175,8 @@ class AndroidSettingsTile extends StatelessWidget {
                           color: enabled
                               ? Theme.of(context).textTheme.bodyLarge!.color!
                               : Theme.of(context).disabledColor,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w400,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
                         ),
                         child: title ?? Container(),
                       ),

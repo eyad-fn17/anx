@@ -15,11 +15,19 @@ Widget settingsTitle({
 }) {
   BuildContext context = navigatorKey.currentContext!;
   return ListTile(
-    leading: icon,
+    leading: Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: icon,
+    ),
     title: Text(title),
     trailing: const Icon(Icons.chevron_right),
     selected: !isMobile && selectedIndex == id,
-    subtitle: Text(subtitle.join(' • ')),
+    subtitle: Text(subtitle.join(', ')),
     onTap: () {
       if (!isMobile) {
         setDetail(subPage, id);

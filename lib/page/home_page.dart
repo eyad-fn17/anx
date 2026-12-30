@@ -1,3 +1,5 @@
+import 'package:anx_reader/theme/anx_design.dart';
+import 'package:anx_reader/widgets/common/anx_nav_bar.dart';
 import 'package:anx_reader/page/settings_page/sync.dart';
 import 'package:anx_reader/service/book.dart';
 import 'package:anx_reader/dao/book.dart';
@@ -202,12 +204,10 @@ class _HomePageState extends ConsumerState<HomePage>
       );
     }).toList();
 
-    List<BottomNavigationBarItem> bottomBarItems = navBarItems.map((item) {
-      return BottomNavigationBarItem(
-        icon: Icon(item['icon'] as IconData),
-        label: item['label'] as String,
-      );
-    }).toList();
+    final bottomBarItems = [
+      for (final item in navBarItems)
+        (icon: item['icon'] as IconData, label: item['label'] as String),
+    ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -221,12 +221,7 @@ class _HomePageState extends ConsumerState<HomePage>
                   bottom: false,
                   child: FilledContainer(
                     margin: const EdgeInsets.all(16),
-                    color: ElevationOverlay.applySurfaceTint(
-                      Theme.of(context).colorScheme.surface,
-                      Theme.of(context).colorScheme.primary,
-                      3,
-                    ),
-                    radius: 20,
+                    radius: AnxRadius.panel,
                     child: SafeArea(
                       child: NavigationRail(
                         leading: InkWell(
@@ -265,7 +260,7 @@ class _HomePageState extends ConsumerState<HomePage>
           return Scaffold(
             extendBody: true,
             body: BottomBar(
-              width: 330,
+              width: 360,
               body: (_, controller) =>
                   pages(currentIndex, constraints, controller),
               hideOnScroll: Prefs().autoHideBottomBar,
@@ -278,35 +273,10 @@ class _HomePageState extends ConsumerState<HomePage>
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(500),
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(32),
-                child: Container(
-                    height: 64,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .surfaceContainer
-                          .withAlpha(242),
-                      borderRadius: BorderRadius.circular(32),
-                      border: Border.all(
-                        color: Theme.of(context).colorScheme.outline,
-                        width: 0.5,
-                      ),
-                    ),
-                    child: BottomNavigationBar(
-                      selectedFontSize: 12,
-                      enableFeedback: true,
-                      type: BottomNavigationBarType.fixed,
-                      landscapeLayout:
-                          BottomNavigationBarLandscapeLayout.linear,
-                      currentIndex: currentIndex,
-                      onTap: (int index) => onBottomTap(index, false),
-                      items: bottomBarItems,
-                      backgroundColor: Colors.transparent,
-                      elevation: 0,
-                      // height: 64,
-                    ),
-                  ),
+              child: AnxNavBar(
+                items: bottomBarItems,
+                index: currentIndex,
+                onTap: (int index) => onBottomTap(index, false),
               ),
             ),
           );

@@ -51,8 +51,11 @@ class FilledContainer extends BaseRoundedContainer {
 
     return buildShapeDecoration(
       color: effectiveColor,
-      borderSide: const BorderSide(
-          color: Colors.transparent,
+      // A hairline marks neutral panels. Coloured fills need none.
+      borderSide: BorderSide(
+          color: color == null
+              ? Theme.of(context).colorScheme.outlineVariant
+              : Colors.transparent,
           width: 1,
           strokeAlign: BorderSide.strokeAlignOutside),
       borderRadius: borderRadius,

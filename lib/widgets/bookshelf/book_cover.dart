@@ -1,3 +1,4 @@
+import 'package:anx_reader/theme/anx_design.dart';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -27,7 +28,7 @@ class BookCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double effectiveRadius = radius ?? 8;
+    final double effectiveRadius = radius ?? AnxRadius.cover;
     final BorderRadius borderRadius = BorderRadius.circular(effectiveRadius);
     final File file = File(book.coverFullPath);
 
@@ -125,9 +126,9 @@ class BookCover extends StatelessWidget {
 
     final RoundedSuperellipseBorder borderShape = RoundedSuperellipseBorder(
       borderRadius: borderRadius,
-      side: const BorderSide(
-        width: 0.3,
-        color: Colors.grey,
+      side: BorderSide(
+        width: 1,
+        color: Theme.of(context).colorScheme.outlineVariant,
       ),
     );
 

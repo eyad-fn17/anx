@@ -24,7 +24,6 @@ class SettingsSection extends AbstractSettingsSection {
   }
 
   Widget buildSectionBody(BuildContext context) {
-    const scaleFactor = 0.5;
     final tileList = buildTileList();
 
     if (title == null) {
@@ -36,20 +35,22 @@ class SettingsSection extends AbstractSettingsSection {
       children: [
         Padding(
           padding: const EdgeInsetsDirectional.only(
-            top: 24 * scaleFactor,
-            bottom: 10 * scaleFactor,
-            start: 24,
-            end: 24,
+            top: 20,
+            bottom: 8,
+            start: 28,
+            end: 28,
           ),
           child: DefaultTextStyle(
             style: TextStyle(
-              color: Theme.of(context).primaryColor,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
             child: title!,
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           child: FilledContainer(
             padding: EdgeInsetsGeometry.zero,
             child: tileList,
@@ -61,7 +62,12 @@ class SettingsSection extends AbstractSettingsSection {
 
   Widget buildTileList() {
     return Column(
-      children: tiles,
+      children: [
+        for (final (i, tile) in tiles.indexed) ...[
+          if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
+          tile,
+        ],
+      ],
     );
   }
 }

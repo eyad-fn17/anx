@@ -1,3 +1,5 @@
+import 'package:anx_reader/theme/anx_design.dart';
+import 'package:anx_reader/widgets/bookshelf/book_caption.dart';
 import 'package:anx_reader/page/book_detail.dart';
 import 'package:anx_reader/widgets/bookshelf/book_panel.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
@@ -73,13 +75,13 @@ class BookItem extends ConsumerWidget {
               tag: book.coverFullPath,
               child: Container(
                 decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AnxRadius.cover),
                   boxShadow: [
                     if (!Prefs().eInkMode)
-                      BoxShadow(
-                        color: Colors.grey.withAlpha(100),
-                        spreadRadius: 5,
-                        blurRadius: 10,
-                        offset: const Offset(0, 2),
+                      const BoxShadow(
+                        color: Color(0x29111532),
+                        blurRadius: 14,
+                        offset: Offset(0, 6),
                       ),
                   ],
                 ),
@@ -93,57 +95,14 @@ class BookItem extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 5),
-          SizedBox(
-            height: 55,
-            child: Column(
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        book.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                    if (Prefs().webdavStatus)
-                      SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: BookSyncStatusIcon(
-                          syncStatus: bookSyncStatus,
-                        ),
-                      ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        book.author,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w300,
-                            fontSize: 9,
-                            overflow: TextOverflow.ellipsis),
-                      ),
-                    ),
-                    Text(
-                      '${(book.readingPercentage * 100).toStringAsFixed(0)}%',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w300,
-                          fontSize: 9,
-                          overflow: TextOverflow.ellipsis),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+          const SizedBox(height: 8),
+          BookCaption(
+            title: book.title,
+            author: book.author,
+            progress: book.readingPercentage,
+            status: Prefs().webdavStatus
+                ? BookSyncStatusIcon(syncStatus: bookSyncStatus)
+                : null,
           ),
         ],
       ),

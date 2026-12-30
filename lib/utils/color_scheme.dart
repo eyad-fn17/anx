@@ -1,3 +1,4 @@
+import 'package:anx_reader/theme/anx_design.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:chinese_font_library/chinese_font_library.dart';
 import 'package:flex_color_scheme/flex_color_scheme.dart';
@@ -16,17 +17,7 @@ ThemeData colorSchema(
           ThemeMode.system => MediaQuery.platformBrightnessOf(context),
         };
   Color seedColor = prefsNotifier.themeColor;
-  final isDark = brightness == Brightness.dark;
   final isEinkMode = prefsNotifier.eInkMode;
-
-  final lightGropedBackground = const Color(0xFFF2F2F7);
-  final darkGropedBackground =
-      prefsNotifier.trueDarkMode ? Color(0xFF000000) : Color(0xFF1C1C1E);
-  final gropedBackgroundColor = isEinkMode
-      ? Colors.white
-      : isDark
-          ? darkGropedBackground
-          : lightGropedBackground;
 
   final colorScheme = isEinkMode
       ? const ColorScheme.light(
@@ -41,20 +32,8 @@ ThemeData colorSchema(
           surface: Colors.white,
           onSurface: Colors.black,
         )
-      : switch (brightness) {
-          Brightness.light => ColorScheme.fromSeed(
-              seedColor: seedColor,
-              brightness: Brightness.light,
-              surfaceContainer: Color(0xFFFFFFFF),
-              surface: lightGropedBackground,
-            ),
-          Brightness.dark => ColorScheme.fromSeed(
-              seedColor: seedColor,
-              brightness: Brightness.dark,
-              surfaceContainer: Color(0xFF2C2C2E),
-              surface: darkGropedBackground,
-            ),
-        };
+      : anxColorScheme(seedColor, brightness,
+          trueBlack: prefsNotifier.trueDarkMode);
 
   ThemeData themeData = isEinkMode
       ? FlexThemeData.light(
@@ -75,18 +54,11 @@ ThemeData colorSchema(
             )
         };
 
-  return themeData
+  return anxTheme(themeData, eink: isEinkMode)
       .copyWith(
           sliderTheme: const SliderThemeData(year2023: false),
           progressIndicatorTheme:
               const ProgressIndicatorThemeData(year2023: false),
-          scaffoldBackgroundColor: gropedBackgroundColor,
-          bottomSheetTheme: BottomSheetThemeData()
-              .copyWith(backgroundColor: gropedBackgroundColor),
-          drawerTheme: DrawerThemeData()
-              .copyWith(backgroundColor: gropedBackgroundColor),
-          dialogTheme: DialogThemeData()
-              .copyWith(backgroundColor: gropedBackgroundColor),
           // #986: strip Material motion on e-ink to avoid ghosting / extra refreshes
           splashFactory: isEinkMode ? NoSplash.splashFactory : null,
           highlightColor: isEinkMode ? Colors.transparent : null,
