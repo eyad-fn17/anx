@@ -10,7 +10,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: pr-check-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
@@ -57,10 +57,22 @@ jobs:
         run: flutter gen-l10n
 
       - name: Generate code
-        run: dart run build_runner build --delete-conflicting-outputs
+        run: |
+          set -o pipefail
+          dart run build_runner build --delete-conflicting-outputs 2>&1 | tee out.txt || { m=$(grep -E 'SEVERE|rror' out.txt | head -c 30000); m=${m//'%'/%25}; echo "::error::${m//$'\n'/%0A}"; exit 1; }
 
       - name: Run analyzer
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+        run: |
+          set -o pipefail
+          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee out.txt || { m=$(grep -E '^ *error' out.txt | head -c 30000); m=${m//'%'/%25}; echo "::error::${m//$'\n'/%0A}"; exit 1; }
 
       - name: Run tests
-        run: flutter test
+        run: |
+          set -o pipefail
+          flutter test 2>&1 | tee out.txt || { m=$(grep -A14 -E '❌|Error:' out.txt | head -c 30000); m=${m//'%'/%25}; echo "::error::${m//$'\n'/%0A}"; exit 1; }
+
+      - name: Screenshots
+        if: always()
+        run: |
+          flutter test --update-goldens test/zz_shots.dart > shots.txt 2>&1 || { m=$(grep -A8 -E 'Error|Exception' shots.txt | head -c 6000); m=${m//'%'/%25}; echo "::error::${m//$'\n'/%0A}"; }
+          cd test/shots && git init -q && git checkout -qb redesign-shots && git add . && git -c user.name=ci -c user.email=ci@example.com commit -qm shots && git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} redesign-shots
