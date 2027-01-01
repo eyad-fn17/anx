@@ -111,7 +111,7 @@ Widget settings() => Scaffold(
                     isMobile: false,
                     id: id,
                     selectedIndex: 0,
-                    setDetail: (_, _) {},
+                    setDetail: (a, b) {},
                     subPage: const SizedBox(),
                     subtitle: const ['Theme', 'language'],
                   ),
